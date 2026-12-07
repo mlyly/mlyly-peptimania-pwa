@@ -63,11 +63,16 @@ export function useTrackerData(): TrackerDataState {
         }
     }, []);
 
+    /** Set once the database has booted, so foreground reloads are safe. */
+    const bootedRef = React.useRef(false);
+
     React.useEffect(() => {
         let active = true;
         ensureDatabase()
             .then(() => {
-                if (active) return reload();
+                if (!active) return;
+                bootedRef.current = true;
+                return reload();
             })
             .catch((error: unknown) => {
                 if (active) {
@@ -81,6 +86,18 @@ export function useTrackerData(): TrackerDataState {
         return () => {
             active = false;
         };
+    }, [reload]);
+
+    // Re-read when the app returns to the foreground: a resumed PWA (or a
+    // dose logged in another tab/screen) must not keep showing stale logs.
+    React.useEffect(() => {
+        const onVisibility = () => {
+            if (document.visibilityState === "visible" && bootedRef.current) {
+                void reload();
+            }
+        };
+        document.addEventListener("visibilitychange", onVisibility);
+        return () => document.removeEventListener("visibilitychange", onVisibility);
     }, [reload]);
 
     return {phase, data, reloading, reload};

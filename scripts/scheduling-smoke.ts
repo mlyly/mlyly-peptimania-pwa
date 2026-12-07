@@ -54,12 +54,15 @@ import {
     dayOccurrences,
     expandSchedule,
     expandSchedules,
+    doseLogOccurrenceDayIso,
     formatTimeOfDay,
+    isFutureDayOccurrence,
     matchingDoseLog,
     MAX_EXPANSION_DAYS,
     missedOccurrences,
     nextOccurrence,
     type Occurrence,
+    occurrenceLogTimestamp,
     occurrenceScheduleSummary,
     occurrenceStatus,
     OVERDUE_GRACE_MINUTES,
@@ -470,6 +473,67 @@ async function main() {
             timestamp: d(2026, 1, 14, 13, 5).toISOString()
         }]) === null
     );
+
+    // Pinned logs stay attached when the schedule's time of day changes
+    // (the occurrence's UTC instant moves, but the local day does not).
+    {
+        const pinnedSchedule = earlyOcc.scheduleId;
+        const movedOcc: Occurrence = {
+            ...earlyOcc,
+            timeOfDay: "09:45",
+            scheduledAt: d(2026, 1, 15, 9, 45),
+            scheduledFor: d(2026, 1, 15, 9, 45).toISOString(),
+        };
+        check(
+            "a pinned log still matches after its schedule's time is edited",
+            matchingDoseLog(movedOcc, [exactLog])?.id === "log-exact"
+        );
+        const lateLog: DoseLog = {
+            ...exactLog,
+            id: "log-late",
+            timestamp: d(2026, 1, 16, 20, 0).toISOString(),
+        };
+        check(
+            "a pinned log belongs to its scheduled day, not the day it was logged",
+            doseLogOccurrenceDayIso(lateLog) === "2026-01-15" &&
+            matchingDoseLog(earlyOcc, [lateLog])?.id === "log-late"
+        );
+        check(
+            "a pinned log for another day does not match",
+            matchingDoseLog(earlyOcc, [{
+                ...exactLog,
+                scheduleId: pinnedSchedule,
+                scheduledFor: d(2026, 1, 14, 9, 0).toISOString(),
+            }]) === null
+        );
+        check(
+            "an exact pin wins over a same-day fallback",
+            matchingDoseLog(earlyOcc, [{...exactLog, id: "log-other", scheduledFor: d(2026, 1, 15, 23, 0).toISOString()}, exactLog])?.id === "log-exact"
+        );
+
+        // Log timestamps: earlier days pin to the scheduled time; today and
+        // later days use "now".
+        const yesterdayOcc: Occurrence = {
+            ...earlyOcc,
+            date: d(2026, 1, 14),
+            dateIso: "2026-01-14",
+            scheduledAt: d(2026, 1, 14, 8, 0),
+            scheduledFor: d(2026, 1, 14, 8, 0).toISOString(),
+        };
+        check(
+            "checking off an earlier day's dose records its scheduled time",
+            occurrenceLogTimestamp(yesterdayOcc, NOW) === d(2026, 1, 14, 8, 0).toISOString()
+        );
+        check(
+            "checking off today's dose records now",
+            occurrenceLogTimestamp(earlyOcc, NOW) === NOW.toISOString()
+        );
+        const tomorrowOcc: Occurrence = {...earlyOcc, date: d(2026, 1, 16), dateIso: "2026-01-16"};
+        check(
+            "future-day detection",
+            isFutureDayOccurrence(tomorrowOcc, NOW) && !isFutureDayOccurrence(earlyOcc, NOW)
+        );
+    }
 
     // Statuses with logs present.
     const logs = [exactLog, legacyLog];

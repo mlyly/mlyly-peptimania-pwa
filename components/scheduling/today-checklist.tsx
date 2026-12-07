@@ -13,6 +13,7 @@ import {Progress} from "@/components/ui/progress";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
 import type {Medication, Schedule} from "@/lib/db/types";
 import {useHydrated} from "@/lib/hooks/use-hydrated";
+import {useNow} from "@/lib/hooks/use-now";
 import {isInjectableMedicationType, medicationTypeMeta} from "@/lib/medications/constants";
 import {TIME_SLOTS, timeSlotFor, type TimeSlotMeta} from "@/lib/scheduling/constants";
 import {formatClockTime, formatDay} from "@/lib/scheduling/dates";
@@ -23,12 +24,13 @@ import {
     matchingDoseLog,
     missedOccurrences,
     type Occurrence,
+    occurrenceLogTimestamp,
 } from "@/lib/scheduling/occurrences";
 import {deleteDoseLog, logDose, logDoses} from "@/lib/scheduling/service";
 import {parseDecimalInput} from "@/lib/units";
 import {cn} from "@/lib/utils";
 
-import {InjectionSiteDialog, isApproximateInjectionSite} from "@/components/dose-logs/injection-site-dialog";
+import {InjectionSiteDialog, toApproximateInjectionSite} from "@/components/dose-logs/injection-site-dialog";
 import {DoseReadout} from "@/components/medications/dose-readout";
 import type {TrackerData} from "./use-tracker-data";
 
@@ -43,6 +45,11 @@ export interface ChecklistItem {
      * un-logged from here.
      */
     canUndo: boolean;
+    /**
+     * True for an unlogged occurrence on a future day (calendar agenda): it
+     * can't have been taken yet, so the checkbox is disabled.
+     */
+    lockedUntilDay?: boolean;
 }
 
 interface MissedItem {
@@ -50,9 +57,12 @@ interface MissedItem {
     medication: Medication | null;
 }
 
-/** Which pending action is waiting for an injection site. */
+/**
+ * Which pending action is waiting for an injection site. `position`/`total`
+ * are set while "Log all" walks through several injectable doses.
+ */
 type SitePrompt =
-    | { kind: "occurrence"; item: ChecklistItem }
+    | { kind: "occurrence"; item: ChecklistItem; position?: number; total?: number }
     | { kind: "missed"; item: MissedItem };
 
 export interface TodayChecklistProps {
@@ -85,7 +95,9 @@ export function TodayChecklist({
                                    manageHref,
                                    onManage,
                                }: TodayChecklistProps) {
-    const now = React.useMemo(() => new Date(), []); // stable per mount; reload re-renders
+    // Live clock: a resumed PWA must roll over to the new day and refresh
+    // due/overdue states and the recent-site window.
+    const now = useNow();
     // Dates are formatted with the *browser's* locale/clock, so they must not
     // be part of the server HTML (see `useHydrated`).
     const hydrated = useHydrated();
@@ -93,6 +105,10 @@ export function TodayChecklist({
     const [adHocOpen, setAdHocOpen] = React.useState(false);
     /** Occurrence waiting for its injection site in the body-map dialog. */
     const [sitePrompt, setSitePrompt] = React.useState<SitePrompt | null>(null);
+    /** Injectable doses still waiting for a site after "Log all". */
+    const [siteQueue, setSiteQueue] = React.useState<ChecklistItem[]>([]);
+    /** Set when the open site prompt was confirmed (vs. cancelled). */
+    const sitePromptConfirmedRef = React.useRef(false);
 
     const medications = React.useMemo(
         () => new Map(data.medications.map((m) => [m.id, m])),
@@ -118,7 +134,9 @@ export function TodayChecklist({
                 },
                 medication: medications.get(occurrence.medicationId) ?? null,
                 schedule: schedules.get(occurrence.scheduleId) ?? null,
-                canUndo: matched?.scheduledFor === occurrence.scheduledFor,
+                // Logs pinned to an occurrence (checklist / calendar /
+                // notification centre) can be un-logged from here.
+                canUndo: Boolean(matched?.scheduledFor),
             } satisfies ChecklistItem;
         });
     }, [data.schedules, data.doseLogs, medications, schedules, now]);
@@ -166,6 +184,7 @@ export function TodayChecklist({
                     doseAmount: occurrence.doseAmount,
                     unit: occurrence.unit,
                     scheduledFor: occurrence.scheduledFor,
+                    timestamp: occurrenceLogTimestamp(occurrence, new Date()),
                     injectionSite,
                 });
                 onChanged();
@@ -202,6 +221,7 @@ export function TodayChecklist({
                         doseAmount: occurrence.doseAmount,
                         unit: occurrence.unit,
                         scheduledFor: occurrence.scheduledFor,
+                        timestamp: occurrenceLogTimestamp(occurrence, new Date()),
                     });
                 }
                 onChanged();
@@ -217,24 +237,80 @@ export function TodayChecklist({
     const logAll = React.useCallback(async () => {
         const pending = today.filter((item) => item.occurrence.status !== "done");
         if (pending.length === 0) return;
-        setActingKey("__all__");
-        try {
-            await logDoses(
-                pending.map((item) => ({
-                    medicationId: item.occurrence.medicationId,
-                    scheduleId: item.occurrence.scheduleId,
-                    doseAmount: item.occurrence.doseAmount,
-                    unit: item.occurrence.unit,
-                    scheduledFor: item.occurrence.scheduledFor,
-                }))
-            );
-            onChanged();
-        } catch (error: unknown) {
-            onError?.(error, "Could not log today's doses");
-        } finally {
-            setActingKey(null);
+        // Injectable doses go through the body map one by one so their
+        // injection sites are recorded; the rest are logged in one batch.
+        const injectable = pending.filter((item) =>
+            isInjectableMedicationType(item.medication?.type)
+        );
+        const direct = pending.filter(
+            (item) => !isInjectableMedicationType(item.medication?.type)
+        );
+        if (direct.length > 0) {
+            setActingKey("__all__");
+            try {
+                const at = new Date();
+                await logDoses(
+                    direct.map((item) => ({
+                        medicationId: item.occurrence.medicationId,
+                        scheduleId: item.occurrence.scheduleId,
+                        doseAmount: item.occurrence.doseAmount,
+                        unit: item.occurrence.unit,
+                        scheduledFor: item.occurrence.scheduledFor,
+                        timestamp: occurrenceLogTimestamp(item.occurrence, at),
+                    }))
+                );
+                onChanged();
+            } catch (error: unknown) {
+                onError?.(error, "Could not log today's doses");
+                return;
+            } finally {
+                setActingKey(null);
+            }
+        }
+        if (injectable.length > 0) {
+            const [first, ...rest] = injectable;
+            setSiteQueue(rest);
+            setSitePrompt({
+                kind: "occurrence",
+                item: first,
+                position: 1,
+                total: injectable.length,
+            });
         }
     }, [today, onChanged, onError]);
+
+    /**
+     * Site dialog closed: after a confirmed "Log all" step, move on to the
+     * next queued injectable dose (skipping any logged meanwhile); after a
+     * cancel, drop the rest of the queue.
+     */
+    const closeSitePrompt = React.useCallback(() => {
+        const confirmed = sitePromptConfirmedRef.current;
+        sitePromptConfirmedRef.current = false;
+        const current = sitePrompt;
+        const queue = confirmed ? siteQueue : [];
+        const nextIndex = queue.findIndex(
+            (item) => matchingDoseLog(item.occurrence, data.doseLogs) === null
+        );
+        if (
+            nextIndex === -1 ||
+            current?.kind !== "occurrence" ||
+            current.position === undefined ||
+            current.total === undefined
+        ) {
+            setSiteQueue([]);
+            setSitePrompt(null);
+            return;
+        }
+        const skipped = nextIndex;
+        setSiteQueue(queue.slice(nextIndex + 1));
+        setSitePrompt({
+            kind: "occurrence",
+            item: queue[nextIndex],
+            position: current.position + 1 + skipped,
+            total: current.total,
+        });
+    }, [sitePrompt, siteQueue, data.doseLogs]);
 
     const logMissed = React.useCallback(
         async (item: MissedItem, injectionSite?: string): Promise<boolean> => {
@@ -246,6 +322,9 @@ export function TodayChecklist({
                     doseAmount: item.occurrence.doseAmount,
                     unit: item.occurrence.unit,
                     scheduledFor: item.occurrence.scheduledFor,
+                    // Earlier days are recorded at their scheduled time;
+                    // the history form can adjust it.
+                    timestamp: occurrenceLogTimestamp(item.occurrence, new Date()),
                     injectionSite,
                     notes: "Make-up dose",
                 });
@@ -373,18 +452,31 @@ export function TodayChecklist({
             />
 
             <InjectionSiteDialog
+                // Remount per "Log all" step so the next dose never inherits
+                // the previous dose's selection.
+                key={`site-${sitePrompt?.kind === "occurrence" ? (sitePrompt.position ?? 0) : 0}`}
                 open={sitePrompt !== null}
                 onOpenChange={(open) => {
-                    if (!open) setSitePrompt(null);
+                    if (!open) closeSitePrompt();
                 }}
+                title={
+                    sitePrompt?.kind === "occurrence" &&
+                    sitePrompt.total !== undefined &&
+                    sitePrompt.total > 1
+                        ? `Where did you inject? (${sitePrompt.position} of ${sitePrompt.total})`
+                        : undefined
+                }
                 medicationName={sitePrompt?.item.medication?.name}
                 busy={busy || actingKey !== null}
                 recentSites={recentSites}
-                onConfirm={(site) => {
-                    if (!sitePrompt) return Promise.resolve(false);
-                    return sitePrompt.kind === "occurrence"
-                        ? logItem(sitePrompt.item, site)
-                        : logMissed(sitePrompt.item, site);
+                onConfirm={async (site) => {
+                    if (!sitePrompt) return false;
+                    const logged =
+                        sitePrompt.kind === "occurrence"
+                            ? await logItem(sitePrompt.item, site)
+                            : await logMissed(sitePrompt.item, site);
+                    if (logged) sitePromptConfirmedRef.current = true;
+                    return logged;
                 }}
             />
         </Card>
@@ -441,7 +533,8 @@ export function ChecklistRow({
         >
             <Checkbox
                 checked={done}
-                disabled={busy || (done && !item.canUndo)}
+                disabled={busy || (done && !item.canUndo) || (!done && item.lockedUntilDay)}
+                title={!done && item.lockedUntilDay ? "Can be logged on the day it’s due" : undefined}
                 onCheckedChange={onToggle}
                 aria-label={`${medication?.name ?? "Dose"} — ${done ? "unlog" : "log"} ${formatClockTime(occurrence.scheduledAt)}`}
                 className="size-5"
@@ -683,6 +776,11 @@ function AdHocDoseForm({data, busy, recentSites, onLogged, onOpenChange}: AdHocD
             const [hour, minute] = time.trim().split(":").map(Number);
             const timestamp = new Date();
             timestamp.setHours(hour, minute, 0, 0);
+            // Only a time is entered, so a time later than now means last
+            // night's dose logged after midnight — never a future dose.
+            if (timestamp.getTime() > Date.now() + 60_000) {
+                timestamp.setDate(timestamp.getDate() - 1);
+            }
             await logDose({
                 medicationId: selected.id,
                 doseAmount,
@@ -742,6 +840,9 @@ function AdHocDoseForm({data, busy, recentSites, onLogged, onOpenChange}: AdHocD
                             onChange={(event) => setTime(event.target.value)}
                             aria-label="Time of administration"
                         />
+                        <span className="text-muted-foreground text-xs">
+                            A time later than now is saved as yesterday.
+                        </span>
                     </label>
                     <label className="flex flex-col gap-1.5 text-sm">
                             <span className="font-medium">
@@ -789,7 +890,7 @@ function AdHocDoseForm({data, busy, recentSites, onLogged, onOpenChange}: AdHocD
                 title="Injection site"
                 confirmLabel="Use site"
                 skipLabel="No site"
-                initialSite={site && isApproximateInjectionSite(site) ? site : null}
+                initialSite={toApproximateInjectionSite(site)}
                 recentSites={recentSites}
                 onConfirm={async (picked) => {
                     setSite(picked);

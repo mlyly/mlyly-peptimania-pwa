@@ -6,7 +6,14 @@ import {ChevronLeft, ChevronRight} from "lucide-react";
 import type {MedicationType} from "@/lib/db/types";
 import {isInjectableMedicationType} from "@/lib/medications/constants";
 import {addDays, dateOnlyIso, formatMonthYear, isSameLocalDay, startOfLocalDay,} from "@/lib/scheduling/dates";
-import {matchingDoseLog, type Occurrence, rangeAgenda} from "@/lib/scheduling/occurrences";
+import {useNow} from "@/lib/hooks/use-now";
+import {
+    isFutureDayOccurrence,
+    matchingDoseLog,
+    type Occurrence,
+    occurrenceLogTimestamp,
+    rangeAgenda,
+} from "@/lib/scheduling/occurrences";
 import {recentInjectionSites} from "@/lib/scheduling/derived";
 import {deleteDoseLog, logDose} from "@/lib/scheduling/service";
 import {cn} from "@/lib/utils";
@@ -58,7 +65,7 @@ export function ScheduleCalendar({
                                      onError,
                                      busy = false,
                                  }: ScheduleCalendarProps) {
-    const now = React.useMemo(() => new Date(), []);
+    const now = useNow();
     const medications = React.useMemo(
         () => new Map(data.medications.map((m) => [m.id, m])),
         [data.medications]
@@ -113,10 +120,13 @@ export function ScheduleCalendar({
                     occurrence: {...occurrence, status: matched ? "done" : occurrence.status},
                     medication: medications.get(occurrence.medicationId) ?? null,
                     schedule: schedules.get(occurrence.scheduleId) ?? null,
-                    canUndo: matched?.scheduledFor === occurrence.scheduledFor,
+                    // Logs pinned to an occurrence (checklist / calendar /
+                    // notification centre) can be un-logged from here.
+                    canUndo: Boolean(matched?.scheduledFor),
+                    lockedUntilDay: !matched && isFutureDayOccurrence(occurrence, now),
                 };
             }),
-        [selectedOccurrences, data.doseLogs, medications, schedules]
+        [selectedOccurrences, data.doseLogs, medications, schedules, now]
     );
 
     const logItem = React.useCallback(
@@ -130,6 +140,7 @@ export function ScheduleCalendar({
                     doseAmount: occurrence.doseAmount,
                     unit: occurrence.unit,
                     scheduledFor: occurrence.scheduledFor,
+                    timestamp: occurrenceLogTimestamp(occurrence, new Date()),
                     injectionSite,
                 });
                 onChanged();
@@ -148,6 +159,7 @@ export function ScheduleCalendar({
         async (item: ChecklistItem) => {
             const {occurrence} = item;
             const done = occurrence.status === "done";
+            if (!done && item.lockedUntilDay) return; // future day — can't be taken yet
             if (!done && isInjectableMedicationType(item.medication?.type)) {
                 // Ask for the approximate injection site before writing the log.
                 setSitePrompt(item);
@@ -166,6 +178,7 @@ export function ScheduleCalendar({
                         doseAmount: occurrence.doseAmount,
                         unit: occurrence.unit,
                         scheduledFor: occurrence.scheduledFor,
+                        timestamp: occurrenceLogTimestamp(occurrence, new Date()),
                     });
                 }
                 onChanged();
@@ -320,8 +333,8 @@ export function ScheduleCalendar({
                 )}
                 {selectedDate < startOfLocalDay(now) && (
                     <p className="text-muted-foreground text-xs">
-                        Tip: checking off a past dose logs it now as a make-up — this is how you
-                        catch up on missed doses.
+                        Tip: checking off a past dose records it at its scheduled time — adjust
+                        the time in the dose history if you took it later.
                     </p>
                 )}
             </section>

@@ -14,7 +14,6 @@ import {
     daysBetween,
     diffDays,
     formatDay,
-    isSameLocalDay,
     localDateFromIso,
     startOfLocalDay,
     weekdayOf,
@@ -163,31 +162,61 @@ export function expandSchedules(
 }
 
 /**
+ * Local calendar day ("YYYY-MM-DD") a schedule-linked dose log belongs to:
+ * the day of its pinned `scheduledFor` instant when present (so a dose
+ * logged late still belongs to the day it was due), otherwise the day of its
+ * `timestamp` (pre-v3 logs). Null when neither parses.
+ */
+export function doseLogOccurrenceDayIso(log: DoseLog): string | null {
+    for (const value of [log.scheduledFor, log.timestamp]) {
+        if (!value) continue;
+        const parsed = Date.parse(value);
+        if (Number.isFinite(parsed)) return dateOnlyIso(new Date(parsed));
+    }
+    return null;
+}
+
+/**
  * Finds the dose log that completed the occurrence, if any:
  *  1. Exact: a log created for this occurrence (`scheduledFor` matches).
- *  2. Legacy fallback: a log against the same schedule on the same local
- *     calendar day (pre-v3 logs have no `scheduledFor`).
+ *  2. Fallback: a log against the same schedule on the same local calendar
+ *     day (see `doseLogOccurrenceDayIso`). This keeps pinned logs attached
+ *     after the schedule's time of day is edited or the device changes time
+ *     zone (both shift the occurrence's UTC instant), and covers pre-v3 logs
+ *     that have no `scheduledFor`. A schedule fires at most once per day, so
+ *     the fallback cannot attach a log to the wrong occurrence.
  * Returns null when the occurrence is uncompleted.
  */
 export function matchingDoseLog(
     occurrence: Occurrence,
     doseLogs: readonly DoseLog[]
 ): DoseLog | null {
-    let legacy: DoseLog | null = null;
+    let sameDay: DoseLog | null = null;
     for (const log of doseLogs) {
         if (log.scheduleId !== occurrence.scheduleId) continue;
         if (log.scheduledFor === occurrence.scheduledFor) return log;
-        if (!log.scheduledFor && legacy === null) {
-            const timestamp = new Date(log.timestamp);
-            if (
-                !Number.isNaN(timestamp.getTime()) &&
-                isSameLocalDay(timestamp, occurrence.date)
-            ) {
-                legacy = log;
-            }
+        if (sameDay === null && doseLogOccurrenceDayIso(log) === occurrence.dateIso) {
+            sameDay = log;
         }
     }
-    return legacy;
+    return sameDay;
+}
+
+/**
+ * The `timestamp` to record when an occurrence is checked off at `now`:
+ *  - due on an earlier day → its scheduled instant (catching up on a dose
+ *    that was taken but not logged; editable afterwards in the history);
+ *  - due today or later → `now` (taken now, possibly early).
+ */
+export function occurrenceLogTimestamp(occurrence: Occurrence, now: Date = new Date()): string {
+    return diffDays(now, occurrence.date) < 0
+        ? occurrence.scheduledAt.toISOString()
+        : now.toISOString();
+}
+
+/** True when the occurrence falls on a local day after `now`'s. */
+export function isFutureDayOccurrence(occurrence: Occurrence, now: Date = new Date()): boolean {
+    return diffDays(now, occurrence.date) > 0;
 }
 
 /**

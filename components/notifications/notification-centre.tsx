@@ -26,8 +26,9 @@ import {requestNotificationSync, useRelayStatus} from "@/lib/notifications/relay
 import {pruneOverrides} from "@/lib/notifications/overrides";
 import {addDays, formatClockTime, formatRelativeDay} from "@/lib/scheduling/dates";
 import {recentInjectionSites} from "@/lib/scheduling/derived";
-import {type Occurrence, rangeAgenda} from "@/lib/scheduling/occurrences";
+import {type Occurrence, occurrenceLogTimestamp, rangeAgenda} from "@/lib/scheduling/occurrences";
 import {logDose} from "@/lib/scheduling/service";
+import {useNow} from "@/lib/hooks/use-now";
 import {useAppSettings} from "@/lib/settings";
 import {toast} from "@/lib/toast";
 import {cn} from "@/lib/utils";
@@ -39,15 +40,6 @@ interface CentreItem {
     occurrence: AgendaItem;
     medication: Medication | null;
     schedule: Schedule | null;
-}
-
-function useNow(): Date {
-    const [now, setNow] = React.useState(() => new Date());
-    React.useEffect(() => {
-        const timer = window.setInterval(() => setNow(new Date()), 30_000);
-        return () => window.clearInterval(timer);
-    }, []);
-    return now;
 }
 
 function statusLabel(status: Status): string {
@@ -154,6 +146,7 @@ export function NotificationCentre() {
                     doseAmount: occurrence.doseAmount,
                     unit: occurrence.unit,
                     scheduledFor: occurrence.scheduledFor,
+                    timestamp: occurrenceLogTimestamp(occurrence, new Date()),
                     injectionSite,
                 });
                 await setOverride(occurrence.key, null);
@@ -337,9 +330,9 @@ export function NotificationCentre() {
                 recentSites={recentSites}
                 onConfirm={(site) => {
                     if (!siteItem) return Promise.resolve(false);
-                    const item = siteItem;
-                    setSiteItem(null);
-                    return logOccurrence(item, site);
+                    // The dialog closes itself once the log is saved; on
+                    // failure it stays open with the chosen site intact.
+                    return logOccurrence(siteItem, site);
                 }}
             />
         </div>

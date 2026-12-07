@@ -18,7 +18,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/c
 import {Separator} from "@/components/ui/separator";
 import {Textarea} from "@/components/ui/textarea";
 
-import {InjectionSiteDialog, isApproximateInjectionSite} from "./injection-site-dialog";
+import {InjectionSiteDialog, toApproximateInjectionSite} from "./injection-site-dialog";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -58,7 +58,7 @@ function DoseLogForm({log, medications, schedules, recentSites, onSaved, onCance
         [medications, watched.medicationId]
     );
     const injectable = isInjectableMedicationType(selectedMedication?.type);
-    const initialSite = isApproximateInjectionSite(injectionSite) ? injectionSite : null;
+    const initialSite = toApproximateInjectionSite(injectionSite);
 
     const submit = async (values: DoseLogFormValues) => {
         setSaving(true);

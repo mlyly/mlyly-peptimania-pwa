@@ -53,6 +53,21 @@ export function isApproximateInjectionSite(value: string): value is ApproximateI
 }
 
 /**
+ * Resolves a stored or typed site string to its body-map label, ignoring
+ * case and surrounding/inner extra whitespace ("left  LOWER abdomen " →
+ * "Left lower abdomen"). Null when it isn't one of the map's zones.
+ */
+export function toApproximateInjectionSite(
+    value: string | null | undefined
+): ApproximateInjectionSite | null {
+    const normalized = (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+    if (!normalized) return null;
+    return (
+        APPROXIMATE_INJECTION_SITES.find((label) => label.toLowerCase() === normalized) ?? null
+    );
+}
+
+/**
  * The abdomen's four columns, viewer-left to viewer-right on the front view:
  * right love handle, right abdomen, left abdomen, left love handle. Each
  * column has an upper and a lower zone.

@@ -11,8 +11,13 @@
  */
 import type {DoseLog, DoseUnit, Medication, Schedule} from "@/lib/db/types";
 import {reconstitutionConcentration} from "@/lib/medications/derived";
-import {addDays, dateOnlyIso, startOfLocalDay,} from "@/lib/scheduling/dates";
-import {expandSchedules, MAX_EXPANSION_DAYS, type Occurrence,} from "@/lib/scheduling/occurrences";
+import {addDays, startOfLocalDay,} from "@/lib/scheduling/dates";
+import {
+    doseLogOccurrenceDayIso,
+    expandSchedules,
+    MAX_EXPANSION_DAYS,
+    type Occurrence,
+} from "@/lib/scheduling/occurrences";
 import {massToMg} from "@/lib/units";
 
 import {lookbackHours, MS_PER_HOUR} from "./model";
@@ -236,20 +241,16 @@ export function collectDoseEvents(
             );
 
             // Fast occurrence → log matching, mirroring `matchingDoseLog`:
-            // exact `scheduledFor`, then the legacy same-schedule same-day rule.
+            // exact `scheduledFor`, then the same-schedule same-day rule.
             const completedExact = new Set<string>();
             const completedLegacyDay = new Set<string>();
             for (const log of doseLogs) {
                 if (!log.scheduleId) continue;
                 if (log.scheduledFor) {
                     completedExact.add(`${log.scheduleId}|${log.scheduledFor}`);
-                    continue;
                 }
-                const timestamp = Date.parse(log.timestamp);
-                if (!Number.isFinite(timestamp)) continue;
-                completedLegacyDay.add(
-                    `${log.scheduleId}|${dateOnlyIso(new Date(timestamp))}`
-                );
+                const day = doseLogOccurrenceDayIso(log);
+                if (day) completedLegacyDay.add(`${log.scheduleId}|${day}`);
             }
 
             for (const occurrence of occurrences) {

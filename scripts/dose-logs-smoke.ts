@@ -35,7 +35,7 @@ import {
 } from "../lib/db";
 import {MAX_SITE_LENGTH} from "../lib/scheduling/constants";
 import {DATETIME_LOCAL_PATTERN, datetimeLocalToIso, isoToDatetimeLocal, isSameLocalDay} from "../lib/scheduling/dates";
-import {prefilledDoseAmount} from "../lib/scheduling/derived";
+import {prefilledDoseAmount, recentInjectionSites} from "../lib/scheduling/derived";
 import {
     doseLogFormSchema,
     doseLogInputSchema,
@@ -556,6 +556,50 @@ async function main() {
     const afterMidnight = d(2026, 1, 16, 0, 0);
     check("isSameLocalDay groups a whole local day together", isSameLocalDay(morning, evening));
     check("isSameLocalDay splits on a local-midnight boundary", !isSameLocalDay(evening, afterMidnight));
+
+    // ============================================================ recent sites
+    {
+        const site = (id: string, at: Date, injectionSite: string): DoseLog => ({
+            id,
+            medicationId: "m",
+            doseAmount: 1,
+            unit: "mg",
+            timestamp: at.toISOString(),
+            injectionSite,
+        });
+        const recent = recentInjectionSites(
+            [
+                site("a", d(2026, 1, 14, 9, 0), "Left lower abdomen"),
+                site("b", d(2026, 1, 1, 9, 0), "Right buttock"), // > 7 days old
+                site("c", d(2026, 1, 15, 23, 45), "Right upper thigh"), // future
+                site("d", new Date(NOW.getTime() + 60_000), "Left upper arm"), // within grace
+            ],
+            NOW
+        );
+        check(
+            "recentInjectionSites keeps the last week and ignores future-dated logs",
+            JSON.stringify(recent) === JSON.stringify(["Left lower abdomen", "Left upper arm"]),
+            JSON.stringify(recent)
+        );
+    }
+
+    // ---- logDoses honours per-input timestamps
+    {
+        const pinnedAt = d(2026, 1, 14, 8, 0).toISOString();
+        const [withOwn, withShared] = await logDoses(
+            [
+                {medicationId: "m-batch", doseAmount: 1, unit: "mg", timestamp: pinnedAt},
+                {medicationId: "m-batch", doseAmount: 1, unit: "mg"},
+            ],
+            NOW.toISOString()
+        );
+        check(
+            "logDoses keeps an input's own timestamp and shares the batch one otherwise",
+            withOwn.timestamp === pinnedAt && withShared.timestamp === NOW.toISOString()
+        );
+        await deleteDoseLog(withOwn.id);
+        await deleteDoseLog(withShared.id);
+    }
 
     // ==================================================================== summary
     if (failed) {

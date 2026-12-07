@@ -194,7 +194,8 @@ export async function deleteDoseLog(id: string): Promise<void> {
 
 /**
  * Logs a whole batch of occurrences in a single transaction (the checklist's
- * "Log all" action). Returns the created logs.
+ * "Log all" action). Each input's own `timestamp` wins; inputs without one
+ * share `timestampIso` (default: now). Returns the created logs.
  */
 export async function logDoses(
     inputs: DoseLogInput[],
@@ -212,7 +213,7 @@ export async function logDoses(
                 scheduleId: parsed.scheduleId,
                 doseAmount: parsed.doseAmount,
                 unit: parsed.unit,
-                timestamp,
+                timestamp: parsed.timestamp ?? timestamp,
                 scheduledFor: parsed.scheduledFor,
                 injectionSite: parsed.injectionSite || undefined,
                 notes: parsed.notes?.trim() || undefined,
