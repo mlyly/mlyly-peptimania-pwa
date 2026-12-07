@@ -27,11 +27,11 @@ type StatusedOccurrence = Occurrence & { status: "upcoming" | "due" | "overdue" 
 
 /** Dot colors per medication type (calendar heat cells). */
 const DOT_CLASS: Record<MedicationType, string> = {
-    peptide: "bg-violet-500",
-    injection: "bg-sky-500",
-    pill: "bg-rose-500",
-    liquid: "bg-cyan-500",
-    supplement: "bg-amber-500",
+    peptide: "bg-type-peptide",
+    injection: "bg-type-injection",
+    pill: "bg-type-pill",
+    liquid: "bg-type-liquid",
+    supplement: "bg-type-supplement",
     other: "bg-muted-foreground/50",
 };
 
@@ -237,7 +237,7 @@ export function ScheduleCalendar({
                 {WEEKDAY_HEADERS.map((label) => (
                     <div
                         key={label}
-                        className="text-muted-foreground text-center text-[11px] font-medium"
+                        className="text-muted-foreground text-center text-2xs font-medium"
                     >
                         {label}
                     </div>
@@ -303,7 +303,7 @@ export function ScheduleCalendar({
 
             {/* Agenda for the selected day */}
             <section className="flex flex-col gap-2">
-                <p className="text-muted-foreground inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide uppercase">
+                <p className="text-muted-foreground inline-flex items-center gap-1.5 text-2xs font-medium tracking-wide uppercase">
                     <span className="text-foreground text-xs font-semibold normal-case">
                         {selectedOccurrences.length}
                     </span>

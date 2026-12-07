@@ -34,8 +34,8 @@ const TOAST_ICONS = {
 
 const ICON_CLASSES = {
     default: "text-muted-foreground",
-    success: "text-emerald-600 dark:text-emerald-400",
-    warning: "text-amber-600 dark:text-amber-400",
+    success: "text-success",
+    warning: "text-warning",
     error: "text-destructive",
 } as const;
 

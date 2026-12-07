@@ -2,8 +2,8 @@ import type {Metadata, Viewport} from "next";
 import {Geist, Geist_Mono} from "next/font/google";
 import "./globals.css";
 
-import {LAST_MODIFIED, LAST_MODIFIED_TIME} from "@/lib/app-info";
-import {OfflineFooterMarker} from "./offline-footer-marker";
+import {THEME_INIT_SCRIPT} from "@/lib/theme";
+import {AppNav} from "@/components/app/app-nav";
 import {OfflineNotice} from "@/components/app/offline-notice";
 import {DoseReminderWatcher} from "@/components/notifications/dose-reminder-watcher";
 import {NotificationSync} from "@/components/notifications/notification-sync";
@@ -61,21 +61,6 @@ export const viewport: Viewport = {
     ],
 };
 
-// Applies the dark class before first paint (no flash) and keeps it in sync
-// when the OS theme changes. A manual toggle can replace the listeners later.
-const themeInitScript = `
-(function () {
-  var root = document.documentElement;
-  var mql = window.matchMedia("(prefers-color-scheme: dark)");
-  function apply() {
-    root.classList.toggle("dark", mql.matches);
-    root.style.colorScheme = mql.matches ? "dark" : "light";
-  }
-  apply();
-  mql.addEventListener("change", apply);
-})();
-`;
-
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
@@ -84,27 +69,28 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
     <head>
-        <script dangerouslySetInnerHTML={{__html: themeInitScript}}/>
+        <script dangerouslySetInnerHTML={{__html: THEME_INIT_SCRIPT}}/>
     </head>
     <body className="min-h-full flex flex-col">
     <OfflineNotice/>
-    {children}
+    <a
+        href="#main"
+        className="bg-background text-foreground focus-visible:ring-ring/50 sr-only z-50 rounded-md border px-3 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus-visible:ring-[3px]"
+    >
+        Skip to content
+    </a>
+    <AppNav/>
+    {/* The one <main> landmark. Bottom padding keeps content clear of the
+        phone tab bar. */}
+    <main
+        id="main"
+        tabIndex={-1}
+        className="flex flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] outline-none lg:pb-0"
+    >
+        {children}
+    </main>
     <TermsGate/>
     <Toaster/>
-    <footer className="mt-auto border-t">
-        <div
-            className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 text-xs"
-            style={{
-                paddingTop: "0.75rem",
-                paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
-            }}
-        >
-            <OfflineFooterMarker/>
-            <p className="text-muted-foreground whitespace-nowrap">
-                Last updated {LAST_MODIFIED} {LAST_MODIFIED_TIME}
-            </p>
-        </div>
-    </footer>
     <ServiceWorkerRegister/>
     <DoseReminderWatcher/>
     <NotificationSync/>

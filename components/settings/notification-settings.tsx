@@ -281,8 +281,8 @@ export function NotificationSettings() {
             </CardHeader>
 
             <CardContent className="flex flex-col gap-4 py-4">
-                <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
-                    <p className="flex items-center gap-2 font-medium text-amber-700 dark:text-amber-400">
+                <div className="rounded-lg border border-warning-solid/40 bg-warning-solid/5 p-3 text-sm">
+                    <p className="flex items-center gap-2 font-medium text-warning">
                         <ShieldAlert className="size-4 shrink-0" aria-hidden/>
                         The only optional feature that can leave your device
                     </p>
@@ -424,8 +424,8 @@ export function NotificationSettings() {
 
                         {support.supported && support.permission === "default" && (
                             <div
-                                className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
-                                <TriangleAlert className="size-4 shrink-0 text-amber-500" aria-hidden/>
+                                className="flex flex-wrap items-center gap-2 rounded-md border border-warning-solid/40 bg-warning-solid/5 p-3 text-sm">
+                                <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden/>
                                 <span className="min-w-0 flex-1">
                                     Reminders are on, but this device has not been allowed to
                                     show notifications yet.
@@ -580,7 +580,7 @@ export function NotificationSettings() {
                     <div className="flex flex-col gap-3">
                         {consentCurrent && settings["notifications.consentAt"] ? (
                             <p className="text-muted-foreground flex items-center gap-2 text-sm">
-                                <ShieldCheck className="size-4 shrink-0 text-emerald-500" aria-hidden/>
+                                <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden/>
                                 You accepted this disclosure on{" "}
                                 {new Date(settings["notifications.consentAt"]).toLocaleDateString()}.
                             </p>

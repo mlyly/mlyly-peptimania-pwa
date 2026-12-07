@@ -58,11 +58,11 @@ function statusLabel(status: Status): string {
 function statusTone(status: Status): string {
     switch (status) {
         case "due":
-            return "text-sky-600 dark:text-sky-400";
+            return "text-info";
         case "overdue":
-            return "text-amber-600 dark:text-amber-400";
+            return "text-warning";
         case "done":
-            return "text-emerald-600 dark:text-emerald-400";
+            return "text-success";
         default:
             return "text-muted-foreground";
     }
@@ -461,7 +461,7 @@ function AgendaSection({
             <CardHeader className="border-b py-3">
                 <CardTitle className="flex items-center gap-2 text-sm">
                     {tone === "attention" ? (
-                        <TriangleAlert className="size-4 text-amber-500" aria-hidden/>
+                        <TriangleAlert className="size-4 text-warning" aria-hidden/>
                     ) : (
                         <Clock3 className="size-4" aria-hidden/>
                     )}
@@ -540,12 +540,12 @@ function ReminderRow({
                 <p className="flex items-center gap-1.5 truncate text-sm font-medium">
                     {medication?.name ?? "Unknown medication"}
                     {skipped && (
-                        <Badge variant="outline" className="text-[10px]">
+                        <Badge variant="outline" className="text-2xs">
                             Skipped
                         </Badge>
                     )}
                     {snoozedUntil && (
-                        <Badge variant="outline" className="text-[10px]">
+                        <Badge variant="outline" className="text-2xs">
                             Snoozed
                         </Badge>
                     )}
@@ -565,7 +565,7 @@ function ReminderRow({
                     </span>
                 </p>
                 {snoozedUntil && (
-                    <p className="text-muted-foreground mt-0.5 text-[11px]">
+                    <p className="text-muted-foreground mt-0.5 text-2xs">
                         Reminder at {formatClockTime(snoozedUntil)}
                     </p>
                 )}

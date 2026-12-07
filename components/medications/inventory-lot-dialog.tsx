@@ -3,10 +3,9 @@
 import * as React from "react";
 import {useForm, useWatch} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
-import {Trash2, TriangleAlert} from "lucide-react";
+import {Trash2} from "lucide-react";
 
 import type {DoseUnit} from "@/lib/db/types";
-import {DOSE_UNITS, doseUnitLabel} from "@/lib/medications/constants";
 import {
     inventoryLotDialogSchema,
     type InventoryLotFormValues,
@@ -14,26 +13,13 @@ import {
 } from "@/lib/medications/schema";
 import {formatAmount, formatNumber, formatPrice, parseDecimalInput} from "@/lib/units";
 
+import {FormError, UnitInput, UnitSelect, errorMessage} from "@/components/app/form-fields";
 import {Button} from "@/components/ui/button";
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} from "@/components/ui/dialog";
+import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,} from "@/components/ui/form";
 import {Input} from "@/components/ui/input";
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
 import {Textarea} from "@/components/ui/textarea";
 
-function errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
-
-/** Unit suffix rendered inside a numeric input field. */
-function Suffix({unit}: { unit: string }) {
-    return (
-        <span
-            className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs tabular-nums">
-            {unit}
-        </span>
-    );
-}
 
 // ---------------------------------------------------------------------------
 // Form body (mounts fresh for every dialog session via a key)
@@ -190,20 +176,9 @@ function InventoryLotForm({
                                 <FormLabel className="text-xs">
                                     Content unit
                                 </FormLabel>
-                                <Select onValueChange={field.onChange} value={field.value}>
-                                    <FormControl>
-                                        <SelectTrigger className="w-full">
-                                            <SelectValue/>
-                                        </SelectTrigger>
-                                    </FormControl>
-                                    <SelectContent>
-                                        {DOSE_UNITS.map((value) => (
-                                            <SelectItem key={value} value={value}>
-                                                {doseUnitLabel(value)}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                <FormControl>
+                                    <UnitSelect value={field.value} onValueChange={field.onChange}/>
+                                </FormControl>
                                 <FormMessage/>
                             </FormItem>
                         )}
@@ -290,17 +265,14 @@ function InventoryLotForm({
                                     (optional)
                                 </span>
                             </FormLabel>
-                            <div className="relative">
-                                <FormControl>
-                                    <Input
-                                        inputMode="decimal"
-                                        placeholder="29.99"
-                                        className="pr-8 tabular-nums"
-                                        {...field}
-                                    />
-                                </FormControl>
-                                <Suffix unit="$"/>
-                            </div>
+                            <FormControl>
+                                <UnitInput
+                                    unit="$"
+                                    placeholder="29.99"
+                                    className="pr-8"
+                                    {...field}
+                                />
+                            </FormControl>
                             <FormDescription className="text-xs">
                                 USD per {containerNoun}, not per content unit.
                             </FormDescription>
@@ -355,15 +327,7 @@ function InventoryLotForm({
                     )}
                 />
 
-                {error && (
-                    <p
-                        className="text-destructive flex items-start gap-1.5 text-sm"
-                        role="alert"
-                    >
-                        <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                        {error}
-                    </p>
-                )}
+                <FormError message={error}/>
 
                 {onRemove && (
                     <div className="border-destructive/30 bg-destructive/5 rounded-lg border px-3 py-2">
@@ -407,7 +371,7 @@ function InventoryLotForm({
                     </div>
                 )}
 
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"
@@ -419,7 +383,7 @@ function InventoryLotForm({
                     <Button type="submit" disabled={saving}>
                         {saving ? "Saving…" : isNew ? "Add lot" : "Save lot"}
                     </Button>
-                </div>
+                </DialogFooter>
             </form>
         </Form>
     );
@@ -457,7 +421,7 @@ export function InventoryLotDialog({
                                    }: InventoryLotDialogProps) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-lg">
+            <DialogContent className="sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>
                         {isNew ? "Add inventory lot" : "Edit inventory lot"}

@@ -3,7 +3,6 @@
 import * as React from "react";
 import {useForm, useWatch} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
-import {TriangleAlert} from "lucide-react";
 
 import type {MeasurementType} from "@/lib/db/types";
 import {MEASUREMENT_TYPE_PRESETS} from "@/lib/measurements/constants";
@@ -15,15 +14,12 @@ import {
 } from "@/lib/measurements/schema";
 import {createMeasurementType, updateMeasurementType} from "@/lib/measurements/service";
 
+import {FormError, errorMessage} from "@/components/app/form-fields";
 import {Button} from "@/components/ui/button";
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} from "@/components/ui/dialog";
+import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,} from "@/components/ui/form";
 import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
-
-function errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
 
 // ---------------------------------------------------------------------------
 // Form body (mounts fresh for every dialog session via a key)
@@ -166,14 +162,9 @@ function MeasurementTypeForm({type, logCount, onSaved, onCancel}: MeasurementTyp
                     </p>
                 )}
 
-                {error && (
-                    <p className="text-destructive flex items-start gap-1.5 text-sm" role="alert">
-                        <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                        {error}
-                    </p>
-                )}
+                <FormError message={error}/>
 
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"
@@ -185,7 +176,7 @@ function MeasurementTypeForm({type, logCount, onSaved, onCancel}: MeasurementTyp
                     <Button type="submit" disabled={saving}>
                         {saving ? "Saving…" : type ? "Save tracker" : "Create tracker"}
                     </Button>
-                </div>
+                </DialogFooter>
             </form>
         </Form>
     );
@@ -222,10 +213,10 @@ export function MeasurementTypeDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-md">
+            <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle>
-                        {type ? `Edit ${type.name}` : "New tracker"}
+                        {type ? `Edit ${type.name}` : "Add tracker"}
                     </DialogTitle>
                     <DialogDescription>
                         {type

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import {AlertCircle, ClipboardList, Plus, Search, SearchX,} from "lucide-react";
+import {ClipboardList, Plus, SearchX} from "lucide-react";
 
 import type {DoseLog} from "@/lib/db/types";
 import {storageAwareMessage} from "@/lib/db/quota";
@@ -11,12 +11,14 @@ import {recentInjectionSites} from "@/lib/scheduling/derived";
 import {toast} from "@/lib/toast";
 
 import {ConfirmDialog} from "@/components/app/confirm-dialog";
+import {EmptyState, NoResults} from "@/components/app/empty-state";
+import {ListToolbar} from "@/components/app/list-toolbar";
+import {LoadError} from "@/components/app/load-error";
+import {useUrlIntent} from "@/components/app/use-url-intent";
 import {ListPager} from "@/components/app/list-pager";
 import {usePagedTable} from "@/components/app/use-paged-table";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
-import {Card, CardContent} from "@/components/ui/card";
-import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
 import {Skeleton} from "@/components/ui/skeleton";
 
@@ -135,8 +137,11 @@ export function DoseLogsManager() {
         return {total: data.doseLogs.length, scheduled};
     }, [data.doseLogs]);
 
+    // Typing stays responsive on long histories: filtering is deferred.
+    const deferredQuery = React.useDeferredValue(query);
+
     const visibleLogs = React.useMemo<DoseLog[]>(() => {
-        const needle = query.trim().toLowerCase();
+        const needle = deferredQuery.trim().toLowerCase();
         return data.doseLogs.filter((log) => {
             if (medicationFilter !== "all" && log.medicationId !== medicationFilter) {
                 return false;
@@ -153,24 +158,24 @@ export function DoseLogsManager() {
                 .filter(Boolean)
                 .some((text) => text!.toLowerCase().includes(needle));
         });
-    }, [data.doseLogs, medications, query, medicationFilter, originFilter]);
+    }, [data.doseLogs, medications, deferredQuery, medicationFilter, originFilter]);
 
     const paged = usePagedTable("doseLogs", visibleLogs,
-        `${query}|${medicationFilter}|${originFilter}`);
+        `${deferredQuery}|${medicationFilter}|${originFilter}`);
 
     const hasMedications = data.medications.length > 0;
+
+    // `/dose-logs?new=1` (the "Log" tab, dashboard shortcuts) opens the form.
+    // Without medications there is nothing to log yet: say so instead.
+    useUrlIntent("new", phase.phase === "ready", () => {
+        if (hasMedications) openCreate();
+        else toast.warning("Add a medication first — then you can log its doses.");
+    });
 
     // -- Render ------------------------------------------------------------
 
     if (phase.phase === "error") {
-        return (
-            <Card className="border-destructive/50">
-                <CardContent className="text-destructive flex items-start gap-2 px-4 text-sm">
-                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                    <span>Database error: {phase.message}</span>
-                </CardContent>
-            </Card>
-        );
+        return <LoadError what="Dose logs" message={phase.message}/>;
     }
 
     if (phase.phase === "loading") {
@@ -184,52 +189,48 @@ export function DoseLogsManager() {
 
     return (
         <div className="flex flex-col gap-3">
-            {/* Toolbar */}
-            <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-36 flex-1">
-                    <Search
-                        className="text-muted-foreground pointer-events-none absolute inset-y-0 left-3 my-auto size-4"
-                        aria-hidden
-                    />
-                    <Input
-                        value={query}
-                        onChange={(event) => setQuery(event.target.value)}
-                        placeholder="Search name, site or notes…"
-                        aria-label="Search dose logs"
-                        className="pl-9"
-                    />
-                </div>
-                <Select value={medicationFilter} onValueChange={setMedicationFilter}>
-                    <SelectTrigger aria-label="Filter by medication" className="w-36">
-                        <SelectValue/>
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">All medications</SelectItem>
-                        {data.medications.map((medication) => (
-                            <SelectItem key={medication.id} value={medication.id}>
-                                {medication.name}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-                <Select
-                    value={originFilter}
-                    onValueChange={(value) => setOriginFilter(value as OriginFilter)}
-                >
-                    <SelectTrigger aria-label="Filter by origin" className="w-36">
-                        <SelectValue/>
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">All origins</SelectItem>
-                        <SelectItem value="scheduled">From schedules</SelectItem>
-                        <SelectItem value="adhoc">One-off doses</SelectItem>
-                    </SelectContent>
-                </Select>
-                <Button onClick={openCreate} disabled={!hasMedications}>
-                    <Plus className="size-4" aria-hidden/>
-                    Log dose
-                </Button>
-            </div>
+            <ListToolbar
+                query={query}
+                onQueryChange={setQuery}
+                searchPlaceholder="Search name, site or notes…"
+                searchLabel="Search dose logs"
+                filters={
+                    <>
+                        <Select value={medicationFilter} onValueChange={setMedicationFilter}>
+                            <SelectTrigger aria-label="Filter by medication" className="w-36">
+                                <SelectValue/>
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">All medications</SelectItem>
+                                {data.medications.map((medication) => (
+                                    <SelectItem key={medication.id} value={medication.id}>
+                                        {medication.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        <Select
+                            value={originFilter}
+                            onValueChange={(value) => setOriginFilter(value as OriginFilter)}
+                        >
+                            <SelectTrigger aria-label="Filter by origin" className="w-36">
+                                <SelectValue/>
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">All origins</SelectItem>
+                                <SelectItem value="scheduled">From schedules</SelectItem>
+                                <SelectItem value="adhoc">One-off doses</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </>
+                }
+                action={
+                    <Button onClick={openCreate} disabled={!hasMedications} aria-label="Log dose">
+                        <Plus className="size-4" aria-hidden/>
+                        <span className="max-sm:hidden">Log dose</span>
+                    </Button>
+                }
+            />
 
             {/* Summary chips */}
             <div className="flex flex-wrap items-center gap-1.5">
@@ -273,38 +274,30 @@ export function DoseLogsManager() {
                     ))}
                 </div>
             ) : data.doseLogs.length === 0 ? (
-                <Card className="border-dashed">
-                    <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
-                        <div className="bg-muted rounded-full border p-3">
-                            <ClipboardList className="text-muted-foreground size-6" aria-hidden/>
-                        </div>
-                        <div>
-                            <p className="text-sm font-medium">No dose logs yet</p>
-                            <p className="text-muted-foreground mt-1 max-w-sm text-sm">
-                                {hasMedications
-                                    ? "Log a one-off dose here, or check off scheduled doses from Today — both land in this history."
-                                    : "Add a medication first, then log its doses."}
-                            </p>
-                        </div>
-                        <div className="flex flex-wrap items-center justify-center gap-2">
+                <EmptyState
+                    icon={ClipboardList}
+                    title="No dose logs yet"
+                    description={
+                        hasMedications
+                            ? "Log a one-off dose here, or check off scheduled doses from Today — both land in this history."
+                            : "Add a medication first, then log its doses."
+                    }
+                    actions={
+                        <>
                             <Button onClick={openCreate} disabled={!hasMedications}>
                                 <Plus className="size-4" aria-hidden/>
-                                Log a dose
+                                Log dose
                             </Button>
                             {!hasMedications && (
                                 <Button asChild variant="outline">
                                     <Link href="/medications">Add a medication</Link>
                                 </Button>
                             )}
-                        </div>
-                    </CardContent>
-                </Card>
+                        </>
+                    }
+                />
             ) : (
-                <div
-                    className="text-muted-foreground flex items-center justify-center gap-2 rounded-xl border border-dashed py-10 text-sm">
-                    <SearchX className="size-4" aria-hidden/>
-                    No dose logs match your search or filters.
-                </div>
+                <NoResults icon={SearchX}>No dose logs match your search or filters.</NoResults>
             )}
 
             <DoseLogFormDialog

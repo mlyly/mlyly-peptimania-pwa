@@ -52,14 +52,11 @@ export interface MedicationCardProps {
 
 const STATUS_BAR: Record<"out" | "low" | "ok", string> = {
     out: "[&_[data-slot=progress-indicator]]:bg-destructive",
-    low: "[&_[data-slot=progress-indicator]]:bg-amber-500 dark:[&_[data-slot=progress-indicator]]:bg-amber-400",
+    low: "[&_[data-slot=progress-indicator]]:bg-warning-solid",
     ok: "",
 };
 
-const LOW_STOCK_BADGE =
-    "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300";
-
-const WARNING_TEXT = "text-amber-600 dark:text-amber-400";
+const WARNING_TEXT = "text-warning";
 
 /** Compact medication row: identity, lot-based inventory and schedule linkage. */
 export function MedicationCard({
@@ -110,19 +107,19 @@ export function MedicationCard({
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                 <Badge
                                     variant="outline"
-                                    className={cn("px-1.5 py-0 text-[11px]", meta.badgeClass)}
+                                    className={cn("px-1.5 py-0 text-2xs", meta.badgeClass)}
                                 >
                                     {meta.label}
                                 </Badge>
                                 {status === "out" && (
-                                    <Badge variant="destructive" className="px-1.5 py-0 text-[11px]">
+                                    <Badge variant="destructive" className="px-1.5 py-0 text-2xs">
                                         Out of stock
                                     </Badge>
                                 )}
                                 {status === "low" && (
                                     <Badge
-                                        variant="outline"
-                                        className={cn("px-1.5 py-0 text-[11px]", LOW_STOCK_BADGE)}
+                                        variant="warning"
+                                        className="px-1.5 py-0 text-2xs"
                                     >
                                         Low stock
                                     </Badge>
@@ -274,7 +271,7 @@ export function MedicationCard({
                 {/* Lots */}
                 {lots.length > 0 && (
                     <div className="flex flex-col gap-1.5">
-                        <p className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+                        <p className="text-muted-foreground text-2xs font-medium tracking-wide uppercase">
                             Inventory lots
                         </p>
                         <InventoryLotList

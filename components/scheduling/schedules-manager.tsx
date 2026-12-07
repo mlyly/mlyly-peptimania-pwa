@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import {useRouter, useSearchParams} from "next/navigation";
-import {AlertCircle, CalendarDays, CalendarRange, ListTodo, Plus,} from "lucide-react";
+import {CalendarDays, CalendarRange, ListTodo, Plus,} from "lucide-react";
 
 import type {Medication, Schedule} from "@/lib/db/types";
 import {storageAwareMessage} from "@/lib/db/quota";
@@ -14,6 +14,8 @@ import {toast} from "@/lib/toast";
 import {cn} from "@/lib/utils";
 
 import {ConfirmDialog} from "@/components/app/confirm-dialog";
+import {EmptyState} from "@/components/app/empty-state";
+import {LoadError} from "@/components/app/load-error";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {Card, CardContent} from "@/components/ui/card";
@@ -164,14 +166,7 @@ export function SchedulesManager() {
     // -- Render ------------------------------------------------------------
 
     if (phase.phase === "error") {
-        return (
-            <Card className="border-destructive/50">
-                <CardContent className="text-destructive flex items-start gap-2 px-4 text-sm">
-                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                    <span>Database error: {phase.message}</span>
-                </CardContent>
-            </Card>
-        );
+        return <LoadError what="Schedules" message={phase.message}/>;
     }
 
     if (phase.phase === "loading") {
@@ -335,20 +330,16 @@ function SchedulesList({
 
     if (data.schedules.length === 0) {
         return (
-            <Card className="border-dashed">
-                <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
-                    <div className="bg-muted rounded-full border p-3">
-                        <CalendarDays className="text-muted-foreground size-6" aria-hidden/>
-                    </div>
-                    <div>
-                        <p className="text-sm font-medium">No schedules yet</p>
-                        <p className="text-muted-foreground mt-1 max-w-sm text-sm">
-                            {hasMedications
-                                ? "Create a schedule for any of your medications to see it in Today and the calendar."
-                                : "Add a medication first, then schedule its doses."}
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2">
+            <EmptyState
+                icon={CalendarDays}
+                title="No schedules yet"
+                description={
+                    hasMedications
+                        ? "Create a schedule for any of your medications to see it in Today and the calendar."
+                        : "Add a medication first, then schedule its doses."
+                }
+                actions={
+                    <>
                         <Button onClick={onNew} disabled={!hasMedications}>
                             <Plus className="size-4" aria-hidden/>
                             New schedule
@@ -358,9 +349,9 @@ function SchedulesList({
                                 <Link href="/medications">Add a medication</Link>
                             </Button>
                         )}
-                    </div>
-                </CardContent>
-            </Card>
+                    </>
+                }
+            />
         );
     }
 

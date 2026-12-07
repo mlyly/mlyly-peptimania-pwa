@@ -13,9 +13,9 @@ const toastVariants = cva(
             variant: {
                 default: "bg-background text-foreground",
                 success:
-                    "border-emerald-500/40 bg-background text-foreground",
+                    "border-success-solid/40 bg-background text-foreground",
                 warning:
-                    "border-amber-500/40 bg-amber-500/10 text-foreground",
+                    "border-warning-solid/40 bg-warning-solid/10 text-foreground",
                 error:
                     "border-destructive/50 bg-destructive/10 text-foreground",
             },
@@ -35,8 +35,9 @@ function ToastViewport({
             data-slot="toast-viewport"
             className={cn(
                 "pointer-events-none fixed inset-x-0 bottom-0 z-50 flex max-h-dvh w-full flex-col-reverse items-center gap-2 p-4 outline-none sm:inset-x-auto sm:right-0 sm:items-end",
-                // Respect the PWA home-indicator safe area.
-                "[padding-bottom:max(1rem,env(safe-area-inset-bottom))]",
+                // Clear the bottom tab bar (below lg) and the PWA
+                // home-indicator safe area.
+                "[padding-bottom:calc(5rem+env(safe-area-inset-bottom))] lg:[padding-bottom:max(1rem,env(safe-area-inset-bottom))]",
                 className
             )}
             {...props}
@@ -68,7 +69,7 @@ function ToastTitle({
     return (
         <ToastPrimitive.Title
             data-slot="toast-title"
-            className={cn("min-w-0 flex-1 font-medium leading-snug group-data-[variant=success]/toast:text-emerald-600 group-data-[variant=warning]/toast:text-amber-700 group-data-[variant=error]/toast:text-destructive dark:group-data-[variant=success]/toast:text-emerald-400 dark:group-data-[variant=warning]/toast:text-amber-300", className)}
+            className={cn("min-w-0 flex-1 font-medium leading-snug group-data-[variant=success]/toast:text-success group-data-[variant=warning]/toast:text-warning group-data-[variant=error]/toast:text-destructive", className)}
             {...props}
         />
     );

@@ -6,7 +6,36 @@
  * layer free of math: the three-slot time window, display-unit conversion
  * and the wide-row shape Recharts expects for multi-medication overlays.
  */
+import type {Medication} from "@/lib/db/types";
+
 import type {PkMedicationSeries, PkResult, PkSeriesPoint,} from "./types";
+
+/**
+ * Stable per-medication palette: CSS chart tokens first, then accessible
+ * fallbacks for more than five medications. Index by the medication's
+ * position in the full medication list so colours match across surfaces.
+ */
+export const SERIES_COLORS = [
+    "var(--chart-1)",
+    "var(--chart-2)",
+    "var(--chart-3)",
+    "var(--chart-4)",
+    "var(--chart-5)",
+    "#8b5cf6",
+    "#ec4899",
+    "#0ea5e9",
+    "#22c55e",
+    "#f97316",
+] as const;
+
+/** True when the medication has a usable elimination half-life. */
+export function hasHalfLife(medication: Medication): boolean {
+    return (
+        medication.halfLifeHours !== undefined &&
+        Number.isFinite(medication.halfLifeHours) &&
+        medication.halfLifeHours > 0
+    );
+}
 
 // ---------------------------------------------------------------------------
 // Time ranges

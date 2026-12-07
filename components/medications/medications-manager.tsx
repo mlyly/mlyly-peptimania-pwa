@@ -1,16 +1,17 @@
 "use client";
 
 import * as React from "react";
-import {AlertCircle, ArrowDownUp, Boxes, Plus, Search, SearchX,} from "lucide-react";
+import {ArrowDownUp, Boxes, Plus, SearchX} from "lucide-react";
 
 import {ConfirmDialog} from "@/components/app/confirm-dialog";
+import {EmptyState, NoResults} from "@/components/app/empty-state";
+import {ListToolbar} from "@/components/app/list-toolbar";
+import {LoadError} from "@/components/app/load-error";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
-import {Card, CardContent} from "@/components/ui/card";
-import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
 import {Skeleton} from "@/components/ui/skeleton";
-import {ensureDatabase, type InventoryLot, type Medication, type MedicationType, type Schedule,} from "@/lib/db";
+import {type InventoryLot, type Medication, type MedicationType} from "@/lib/db";
 import {storageAwareMessage} from "@/lib/db/quota";
 import {MEDICATION_TYPE_META, MEDICATION_TYPES, medicationTypeMeta,} from "@/lib/medications/constants";
 import {inventoryQuantity, inventoryStatus} from "@/lib/medications/derived";
@@ -26,14 +27,13 @@ import {
     deleteInventoryLot,
     deleteMedication,
     type LinkedRecordCounts,
-    listMedications,
-    listSchedules,
     saveInventoryLot,
 } from "@/lib/medications/service";
 
 import {InventoryLotDialog} from "./inventory-lot-dialog";
 import {MedicationCard} from "./medication-card";
 import {MedicationFormDialog} from "./medication-form-dialog";
+import {mutateTrackerData, useTrackerData} from "@/components/scheduling/use-tracker-data";
 
 // ---------------------------------------------------------------------------
 // State helpers
@@ -56,16 +56,15 @@ interface DeleteTarget {
 // Component
 // ---------------------------------------------------------------------------
 
+/** Optimistic update of the shared medication list (already persisted). */
+function setMedications(update: (previous: Medication[]) => Medication[]) {
+    mutateTrackerData((current) => ({...current, medications: update(current.medications)}));
+}
+
 /** Full medications surface: filters, inventory cards and CRUD dialogs. */
 export function MedicationsManager() {
-    const [dbState, setDbState] = React.useState<{
-        phase: "loading" | "ready" | "error";
-        message?: string;
-    }>({phase: "loading"});
-
-    const [medications, setMedications] = React.useState<Medication[]>([]);
-    const [schedules, setSchedules] = React.useState<Schedule[]>([]);
-    const [dataLoading, setDataLoading] = React.useState(true);
+    const {phase, data} = useTrackerData();
+    const {medications, schedules} = data;
 
     const [query, setQuery] = React.useState("");
     const [typeFilter, setTypeFilter] = React.useState<"all" | MedicationType>("all");
@@ -85,49 +84,13 @@ export function MedicationsManager() {
         toast.error(storageAwareMessage(error, prefix));
     }, []);
 
-    const load = React.useCallback(async () => {
-        setDataLoading(true);
-        try {
-            const [nextMedications, nextSchedules] = await Promise.all([
-                listMedications(),
-                listSchedules(),
-            ]);
-            setMedications(nextMedications);
-            setSchedules(nextSchedules);
-        } catch (error: unknown) {
-            reportError(error, "Could not read local data");
-        } finally {
-            setDataLoading(false);
-        }
-    }, [reportError]);
-
-    // Migration pipeline must complete before any table is touched.
-    React.useEffect(() => {
-        let active = true;
-        ensureDatabase()
-            .then(() => {
-                if (active) {
-                    setDbState({phase: "ready"});
-                    return load();
-                }
-            })
-            .catch((error: unknown) => {
-                if (active) {
-                    setDbState({
-                        phase: "error",
-                        message: error instanceof Error ? error.message : String(error),
-                    });
-                }
-            });
-        return () => {
-            active = false;
-        };
-    }, [load]);
-
     // -- Derived view state ------------------------------------------------
 
+    // Typing stays responsive: filtering re-runs at a lower priority.
+    const deferredQuery = React.useDeferredValue(query);
+
     const visible = React.useMemo(() => {
-        const needle = query.trim().toLowerCase();
+        const needle = deferredQuery.trim().toLowerCase();
         const filtered = medications.filter((medication) => {
             const matchesType = typeFilter === "all" || medication.type === typeFilter;
             const matchesQuery =
@@ -152,7 +115,7 @@ export function MedicationsManager() {
                 sorted.sort((a, b) => a.name.localeCompare(b.name));
         }
         return sorted;
-    }, [medications, query, typeFilter, sortBy]);
+    }, [medications, deferredQuery, typeFilter, sortBy]);
 
     const summary = React.useMemo(() => {
         let low = 0;
@@ -223,9 +186,11 @@ export function MedicationsManager() {
             setMedications((previous) =>
                 previous.filter((m) => m.id !== medication.id)
             );
-            setSchedules((previous) =>
-                previous.filter((s) => s.medicationId !== medication.id)
-            );
+            mutateTrackerData((current) => ({
+                ...current,
+                schedules: current.schedules.filter((s) => s.medicationId !== medication.id),
+                doseLogs: current.doseLogs.filter((log) => log.medicationId !== medication.id),
+            }));
             toast.success(
                 `${medication.name} deleted` +
                 (counts.schedules + counts.doseLogs > 0
@@ -309,18 +274,11 @@ export function MedicationsManager() {
 
     // -- Render ------------------------------------------------------------
 
-    if (dbState.phase === "error") {
-        return (
-            <Card className="border-destructive/50">
-                <CardContent className="text-destructive flex items-start gap-2 px-4 text-sm">
-                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                    <span>Database error: {dbState.message}</span>
-                </CardContent>
-            </Card>
-        );
+    if (phase.phase === "error") {
+        return <LoadError what="Medications" message={phase.message}/>;
     }
 
-    if (dbState.phase === "loading") {
+    if (phase.phase === "loading") {
         return (
             <div className="flex flex-col gap-3">
                 {Array.from({length: 3}, (_, i) => (
@@ -355,55 +313,51 @@ export function MedicationsManager() {
 
     return (
         <div className="flex flex-col gap-3">
-            {/* Toolbar */}
-            <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-36 flex-1">
-                    <Search
-                        className="text-muted-foreground pointer-events-none absolute inset-y-0 left-3 my-auto size-4"
-                        aria-hidden
-                    />
-                    <Input
-                        value={query}
-                        onChange={(event) => setQuery(event.target.value)}
-                        placeholder="Search medications…"
-                        aria-label="Search medications"
-                        className="pl-9"
-                    />
-                </div>
-                <Select
-                    value={typeFilter}
-                    onValueChange={(value) =>
-                        setTypeFilter(value as "all" | MedicationType)
-                    }
-                >
-                    <SelectTrigger aria-label="Filter by type" className="w-32">
-                        <SelectValue/>
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">All types</SelectItem>
-                        {MEDICATION_TYPES.map((value) => (
-                            <SelectItem key={value} value={value}>
-                                {MEDICATION_TYPE_META[value].label}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-                <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortOption)}>
-                    <SelectTrigger aria-label="Sort order" className="w-44">
-                        <ArrowDownUp className="size-4" aria-hidden/>
-                        <SelectValue/>
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="name">Name A–Z</SelectItem>
-                        <SelectItem value="stock">Stock, lowest first</SelectItem>
-                        <SelectItem value="updated">Recently updated</SelectItem>
-                    </SelectContent>
-                </Select>
-                <Button onClick={openCreate}>
-                    <Plus className="size-4" aria-hidden/>
-                    Add
-                </Button>
-            </div>
+            <ListToolbar
+                query={query}
+                onQueryChange={setQuery}
+                searchPlaceholder="Search medications…"
+                searchLabel="Search medications"
+                filters={
+                    <>
+                        <Select
+                            value={typeFilter}
+                            onValueChange={(value) =>
+                                setTypeFilter(value as "all" | MedicationType)
+                            }
+                        >
+                            <SelectTrigger aria-label="Filter by type" className="w-32">
+                                <SelectValue/>
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">All types</SelectItem>
+                                {MEDICATION_TYPES.map((value) => (
+                                    <SelectItem key={value} value={value}>
+                                        {MEDICATION_TYPE_META[value].label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortOption)}>
+                            <SelectTrigger aria-label="Sort order" className="w-40 sm:w-44">
+                                <ArrowDownUp className="size-4" aria-hidden/>
+                                <SelectValue/>
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="name">Name A–Z</SelectItem>
+                                <SelectItem value="stock">Stock, lowest first</SelectItem>
+                                <SelectItem value="updated">Recently updated</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </>
+                }
+                action={
+                    <Button onClick={openCreate} aria-label="Add medication">
+                        <Plus className="size-4" aria-hidden/>
+                        <span className="max-sm:hidden">Add medication</span>
+                    </Button>
+                }
+            />
 
             {/* Summary chips */}
             <div className="flex flex-wrap items-center gap-1.5">
@@ -412,8 +366,8 @@ export function MedicationsManager() {
                 </Badge>
                 {summary.low > 0 && (
                     <Badge
-                        variant="outline"
-                        className="border-amber-500/40 bg-amber-500/10 text-amber-700 tabular-nums dark:bg-amber-500/15 dark:text-amber-300"
+                        variant="warning"
+                        className="tabular-nums"
                     >
                         {summary.low} low stock
                     </Badge>
@@ -426,13 +380,7 @@ export function MedicationsManager() {
             </div>
 
             {/* List */}
-            {dataLoading ? (
-                <div className="flex flex-col gap-3">
-                    {Array.from({length: 3}, (_, i) => (
-                        <Skeleton key={i} className="h-28 w-full rounded-xl"/>
-                    ))}
-                </div>
-            ) : visible.length > 0 ? (
+            {visible.length > 0 ? (
                 <div className="flex flex-col gap-3">
                     {visible.map((medication) => (
                         <MedicationCard
@@ -450,30 +398,19 @@ export function MedicationsManager() {
                     ))}
                 </div>
             ) : medications.length === 0 ? (
-                <Card className="border-dashed">
-                    <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
-                        <div className="bg-muted rounded-full border p-3">
-                            <Boxes className="text-muted-foreground size-6" aria-hidden/>
-                        </div>
-                        <div>
-                            <p className="text-sm font-medium">No medications yet</p>
-                            <p className="text-muted-foreground mt-1 max-w-sm text-sm">
-                                Add your first medication or peptide to track stock,
-                                low-stock alerts, reconstitutions and dose volumes.
-                            </p>
-                        </div>
+                <EmptyState
+                    icon={Boxes}
+                    title="No medications yet"
+                    description="Add your first medication or peptide to track stock, low-stock alerts, reconstitutions and dose volumes."
+                    actions={
                         <Button onClick={openCreate}>
                             <Plus className="size-4" aria-hidden/>
                             Add medication
                         </Button>
-                    </CardContent>
-                </Card>
+                    }
+                />
             ) : (
-                <div
-                    className="text-muted-foreground flex items-center justify-center gap-2 rounded-xl border border-dashed py-10 text-sm">
-                    <SearchX className="size-4" aria-hidden/>
-                    No medications match your search or filter.
-                </div>
+                <NoResults icon={SearchX}>No medications match your search or filter.</NoResults>
             )}
 
             <MedicationFormDialog

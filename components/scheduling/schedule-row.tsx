@@ -70,7 +70,7 @@ export function ScheduleRow({
                                 medication={medication}
                                 className="text-xs"
                             />
-                            <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
+                            <Badge variant="outline" className="px-1.5 py-0 text-2xs">
                                 {occurrenceScheduleSummary(schedule)}
                             </Badge>
                             <span className="text-muted-foreground inline-flex items-center gap-1 text-xs tabular-nums">
@@ -90,7 +90,7 @@ export function ScheduleRow({
                                 </span>
                             )}
                             {paused && (
-                                <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
+                                <Badge variant="secondary" className="px-1.5 py-0 text-2xs">
                                     Paused
                                 </Badge>
                             )}

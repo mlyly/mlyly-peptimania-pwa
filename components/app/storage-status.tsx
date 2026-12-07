@@ -126,12 +126,12 @@ export function StorageStatus() {
                             aria-label={`Browser storage usage: ${(usage.ratio * 100).toFixed(1)}% of quota`}
                             className={
                                 tight
-                                    ? "h-1.5 [&_[data-slot=progress-indicator]]:bg-amber-500 dark:[&_[data-slot=progress-indicator]]:bg-amber-400"
+                                    ? "h-1.5 [&_[data-slot=progress-indicator]]:bg-warning-solid"
                                     : "h-1.5"
                             }
                         />
                         {tight && (
-                            <p className="text-amber-600 dark:text-amber-400 text-xs">
+                            <p className="text-warning text-xs">
                                 Storage is nearly full. Export a backup you don’t need and
                                 delete old logs, or clear other browser data.
                             </p>

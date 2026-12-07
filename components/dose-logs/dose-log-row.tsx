@@ -66,7 +66,7 @@ export function DoseLogRow({
                 {log.injectionSite && (
                     <Badge
                         variant="outline"
-                        className="max-w-20 px-1.5 py-0 text-[11px]"
+                        className="max-w-20 px-1.5 py-0 text-2xs"
                     >
                         <MapPin className="mr-1 size-3 shrink-0" aria-hidden/>
                         <span className="min-w-0 truncate">{log.injectionSite}</span>
@@ -75,7 +75,7 @@ export function DoseLogRow({
                 {fromSchedule && (
                     <Badge
                         variant="secondary"
-                        className="shrink-0 px-1.5 py-0 text-[11px] max-[400px]:hidden"
+                        className="shrink-0 px-1.5 py-0 text-2xs max-[400px]:hidden"
                     >
                         Scheduled
                     </Badge>

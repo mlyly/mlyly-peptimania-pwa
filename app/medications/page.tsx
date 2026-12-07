@@ -1,7 +1,6 @@
 import type {Metadata} from "next";
 
-import {HomeLink} from "@/components/app/home-link";
-import {HomeNav} from "@/components/app/home-nav";
+import {PageShell} from "@/components/app/page-shell";
 import {MedicationsManager} from "@/components/medications/medications-manager";
 
 export const metadata: Metadata = {
@@ -12,23 +11,11 @@ export const metadata: Metadata = {
 
 export default function MedicationsPage() {
     return (
-        <div className="flex flex-1 flex-col items-center gap-8 px-4 pb-12">
-            <header className="flex w-full max-w-3xl flex-col gap-3">
-                <div className="flex items-center gap-1">
-                    <HomeLink/>
-                    <h1 className="shrink-0 text-2xl font-semibold tracking-tight">Medications</h1>
-                    <HomeNav/>
-                </div>
-                <p className="text-muted-foreground max-w-2xl">
-                    Track what you stock, what you’re running low on, and exactly how
-                    much to draw for each scheduled dose. Everything stays in this
-                    browser.
-                </p>
-            </header>
-
-            <main className="flex w-full max-w-3xl flex-col gap-4">
-                <MedicationsManager/>
-            </main>
-        </div>
+        <PageShell
+            title="Medications"
+            description="Stock, low-stock alerts and how much to draw for each scheduled dose."
+        >
+            <MedicationsManager/>
+        </PageShell>
     );
 }

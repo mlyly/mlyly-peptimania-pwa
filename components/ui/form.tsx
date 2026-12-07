@@ -147,6 +147,8 @@ function FormMessage({className, ...props}: React.ComponentProps<"p">) {
         <p
             data-slot="form-message"
             id={formMessageId}
+            // Validation errors are announced as they appear.
+            role={error ? "alert" : undefined}
             className={cn("text-sm text-destructive", className)}
             {...props}
         >

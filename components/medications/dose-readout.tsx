@@ -72,7 +72,7 @@ export function DoseReadout({
             {showAmountLabel && (
                 <>
                     <span className="text-foreground font-medium">{amountLabel}</span>
-                    <span className="text-muted-foreground/70">{" · "}</span>
+                    <span className="text-muted-foreground" aria-hidden>{" · "}</span>
                 </>
             )}
             <span className="text-muted-foreground">

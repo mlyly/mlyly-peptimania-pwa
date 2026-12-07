@@ -1,8 +1,7 @@
 import type {Metadata} from "next";
 import {Suspense} from "react";
 
-import {HomeLink} from "@/components/app/home-link";
-import {HomeNav} from "@/components/app/home-nav";
+import {PageShell} from "@/components/app/page-shell";
 import {SchedulesManager} from "@/components/scheduling/schedules-manager";
 import {Skeleton} from "@/components/ui/skeleton";
 
@@ -14,33 +13,18 @@ export const metadata: Metadata = {
 
 export default function SchedulesPage() {
     return (
-        <div className="flex flex-1 flex-col items-center gap-8 px-4 pb-12">
-            <header className="flex w-full max-w-3xl flex-col gap-3">
-                <div className="flex items-center gap-1">
-                    <HomeLink/>
-                    <h1 className="shrink-0 text-2xl font-semibold tracking-tight">Schedules</h1>
-                    <HomeNav/>
-                </div>
-                <p className="text-muted-foreground max-w-2xl">
-                    Set how often and when to take each medication — daily, on specific
-                    weekdays, or every N days. Check off today’s doses in one tap, or browse
-                    the calendar. Everything stays in this browser.
-                </p>
-            </header>
-
-            <main className="flex w-full max-w-3xl flex-col gap-4">
-                {/*
-                    Suspense is required: the manager reads `?date=` via
-                    useSearchParams, which must be client-side rendered in a
-                    static export (Next 16). The shell above stays in the
-                    initial HTML.
-                */}
-                <Suspense
-                    fallback={<Skeleton className="h-72 w-full rounded-xl"/>}
-                >
-                    <SchedulesManager/>
-                </Suspense>
-            </main>
-        </div>
+        <PageShell
+            title="Schedules"
+            description="How often and when to take each medication — check off today’s doses or browse the calendar."
+        >
+            {/*
+                Suspense is required: the manager reads `?date=` via
+                useSearchParams, which is client-side rendered (Next 16).
+                The shell above stays in the initial HTML.
+            */}
+            <Suspense fallback={<Skeleton className="h-72 w-full rounded-xl"/>}>
+                <SchedulesManager/>
+            </Suspense>
+        </PageShell>
     );
 }

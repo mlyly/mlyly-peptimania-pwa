@@ -3,15 +3,16 @@
 import * as React from "react";
 import {useForm, useWatch} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
-import {MapPin, TriangleAlert} from "lucide-react";
+import {MapPin} from "lucide-react";
 
 import type {DoseLog, Medication, Schedule} from "@/lib/db/types";
-import {DOSE_UNITS, doseUnitLabel, isInjectableMedicationType, medicationTypeMeta,} from "@/lib/medications/constants";
+import {isInjectableMedicationType, medicationTypeMeta} from "@/lib/medications/constants";
 import {doseLogFormSchema, type DoseLogFormValues, doseLogToFormValues, toDoseLogInput,} from "@/lib/scheduling/schema";
 import {logDose, updateDoseLog} from "@/lib/scheduling/service";
 
+import {FormError, UnitInput, UnitSelect, errorMessage} from "@/components/app/form-fields";
 import {Button} from "@/components/ui/button";
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from "@/components/ui/dialog";
+import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage} from "@/components/ui/form";
 import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
@@ -23,10 +24,6 @@ import {InjectionSiteDialog, toApproximateInjectionSite} from "./injection-site-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
 
 // ---------------------------------------------------------------------------
 // Form body (mounts fresh for every dialog session via a key)
@@ -142,20 +139,13 @@ function DoseLogForm({log, medications, schedules, recentSites, onSaved, onCance
                         render={({field}) => (
                             <FormItem>
                                 <FormLabel>Dose amount</FormLabel>
-                                <div className="relative">
-                                    <FormControl>
-                                        <Input
-                                            inputMode="decimal"
-                                            placeholder="e.g. 1"
-                                            className="pr-14 tabular-nums"
-                                            {...field}
-                                        />
-                                    </FormControl>
-                                    <span
-                                        className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
-                                        {watched.unit ?? "mg"}
-                                    </span>
-                                </div>
+                                <FormControl>
+                                    <UnitInput
+                                        unit={watched.unit ?? "mg"}
+                                        placeholder="e.g. 1"
+                                        {...field}
+                                    />
+                                </FormControl>
                                 <FormDescription>
                                     Per administration{selectedMedication ? ` of ${selectedMedication.name}` : ""}.
                                 </FormDescription>
@@ -170,20 +160,9 @@ function DoseLogForm({log, medications, schedules, recentSites, onSaved, onCance
                         render={({field}) => (
                             <FormItem>
                                 <FormLabel>Dose unit</FormLabel>
-                                <Select onValueChange={field.onChange} value={field.value}>
-                                    <FormControl>
-                                        <SelectTrigger className="w-full">
-                                            <SelectValue/>
-                                        </SelectTrigger>
-                                    </FormControl>
-                                    <SelectContent>
-                                        {DOSE_UNITS.map((value) => (
-                                            <SelectItem key={value} value={value}>
-                                                {doseUnitLabel(value)}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                <FormControl>
+                                    <UnitSelect value={field.value} onValueChange={field.onChange}/>
+                                </FormControl>
                                 <FormMessage/>
                             </FormItem>
                         )}
@@ -267,14 +246,9 @@ function DoseLogForm({log, medications, schedules, recentSites, onSaved, onCance
                     )}
                 />
 
-                {error && (
-                    <p className="text-destructive flex items-start gap-1.5 text-sm" role="alert">
-                        <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                        {error}
-                    </p>
-                )}
+                <FormError message={error}/>
 
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"
@@ -290,7 +264,7 @@ function DoseLogForm({log, medications, schedules, recentSites, onSaved, onCance
                                 ? "Save dose"
                                 : "Log dose"}
                     </Button>
-                </div>
+                </DialogFooter>
             </form>
 
             <InjectionSiteDialog
@@ -349,7 +323,7 @@ export function DoseLogFormDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-xl">
+            <DialogContent className="sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle>
                         {log ? "Edit dose" : "Log a dose"}

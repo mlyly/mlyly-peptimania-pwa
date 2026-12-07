@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import {AlertCircle, MoreHorizontal, Pencil, Plus, Settings2, Trash2, TrendingDown, TrendingUp,} from "lucide-react";
+import dynamic from "next/dynamic";
+import {MoreHorizontal, Pencil, Plus, Settings2, Trash2, TrendingDown, TrendingUp,} from "lucide-react";
 
 import type {MeasurementLog, MeasurementType} from "@/lib/db/types";
 import {storageAwareMessage} from "@/lib/db/quota";
@@ -23,6 +24,8 @@ import {toast} from "@/lib/toast";
 import {cn} from "@/lib/utils";
 
 import {ConfirmDialog} from "@/components/app/confirm-dialog";
+import {LoadError} from "@/components/app/load-error";
+import {useUrlIntent} from "@/components/app/use-url-intent";
 import {ListPager} from "@/components/app/list-pager";
 import {usePagedTable} from "@/components/app/use-paged-table";
 import {Badge} from "@/components/ui/badge";
@@ -39,9 +42,15 @@ import {Skeleton} from "@/components/ui/skeleton";
 
 import {MeasurementLogDialog} from "./measurement-log-dialog";
 import {MeasurementLogRow} from "./measurement-log-row";
-import {MeasurementTrendChart} from "./measurement-trend-chart";
 import {MeasurementTypeDialog} from "./measurement-type-dialog";
 import {measurementTypeIndex, useMeasurementsData} from "./use-measurements-data";
+
+// Recharts is the largest client dependency: load it in its own chunk, only
+// on the page that draws the chart, behind a same-size placeholder.
+const MeasurementTrendChart = dynamic(
+    () => import("./measurement-trend-chart").then((m) => m.MeasurementTrendChart),
+    {ssr: false, loading: () => <Skeleton className="h-[220px] sm:h-[260px] w-full rounded-lg"/>}
+);
 
 // ---------------------------------------------------------------------------
 // State helpers
@@ -341,6 +350,14 @@ export function MeasurementsManager() {
         `${selectedType?.id ?? ""}|${range}`
     );
 
+    // `/measurements?log=<typeId>` (dashboard quick-log) selects the tracker
+    // and opens the reading form.
+    useUrlIntent("log", phase.phase === "ready", (params) => {
+        const typeId = params.get("log");
+        if (typeId && data.types.some((type) => type.id === typeId)) selectType(typeId);
+        openCreateLog();
+    });
+
     const emptyHint = React.useMemo(() => {
         if (!selectedType) return "";
         const builtin = BUILTIN_MEASUREMENT_TYPES.find((s) => s.id === selectedType.id);
@@ -350,14 +367,7 @@ export function MeasurementsManager() {
     // -- Render ------------------------------------------------------------
 
     if (phase.phase === "error") {
-        return (
-            <Card className="border-destructive/50">
-                <CardContent className="text-destructive flex items-start gap-2 px-4 text-sm">
-                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                    <span>Database error: {phase.message}</span>
-                </CardContent>
-            </Card>
-        );
+        return <LoadError what="Body metrics" message={phase.message}/>;
     }
 
     if (phase.phase === "loading") {
@@ -401,7 +411,7 @@ export function MeasurementsManager() {
                     )}
                 >
                     <Plus className="size-4" aria-hidden/>
-                    New tracker
+                    Add tracker
                 </button>
             </div>
 
@@ -413,16 +423,16 @@ export function MeasurementsManager() {
                             <h2 className="truncate text-sm font-semibold">
                                 {selectedType.name}
                             </h2>
-                            <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
+                            <Badge variant="secondary" className="px-1.5 py-0 text-2xs">
                                 {selectedType.unit}
                             </Badge>
                             {effectiveKind(selectedType) === "blood_pressure" && (
-                                <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
+                                <Badge variant="outline" className="px-1.5 py-0 text-2xs">
                                     sys/dia
                                 </Badge>
                             )}
                             {!selectedIsBuiltin && (
-                                <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
+                                <Badge variant="outline" className="px-1.5 py-0 text-2xs">
                                     custom
                                 </Badge>
                             )}

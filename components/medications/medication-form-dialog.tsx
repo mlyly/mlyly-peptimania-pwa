@@ -3,7 +3,7 @@
 import * as React from "react";
 import {useFieldArray, useForm, useWatch} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
-import {Plus, TriangleAlert} from "lucide-react";
+import {ChevronRight, Plus} from "lucide-react";
 
 import type {DoseUnit, MassUnit, Medication, Schedule} from "@/lib/db/types";
 import {
@@ -35,8 +35,10 @@ import {
     parseDecimalInput,
 } from "@/lib/units";
 
+import {Callout} from "@/components/app/callout";
+import {FormError, UnitInput, errorMessage} from "@/components/app/form-fields";
 import {Button} from "@/components/ui/button";
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} from "@/components/ui/dialog";
+import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,} from "@/components/ui/form";
 import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
@@ -51,19 +53,6 @@ import {ConcentrationSummary, ScheduleSection} from "./reconstitution-panel";
 // Small helpers
 // ---------------------------------------------------------------------------
 
-/** Unit suffix rendered inside a numeric input field. */
-function Suffix({unit}: { unit: string }) {
-    return (
-        <span
-            className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs tabular-nums">
-            {unit}
-        </span>
-    );
-}
-
-function errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
 
 /** mg ↔ mcg cross-read for a stock amount (null when not applicable). */
 function stockConversionHint(amount: number, unit: MedicationFormValues["unit"]): string | null {
@@ -120,6 +109,13 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
         resolver: zodResolver(medicationFormSchema),
         defaultValues: defaults,
     });
+
+    const [advancedOpen, setAdvancedOpen] = React.useState(
+        () => defaults.absorptionHalfLifeHours.trim() !== "" || defaults.absorptionRatePerHour.trim() !== ""
+    );
+    const absorptionInvalid = Boolean(
+        form.formState.errors.absorptionHalfLifeHours || form.formState.errors.absorptionRatePerHour
+    );
 
     const {append, remove, update} = useFieldArray({
         control: form.control,
@@ -340,13 +336,9 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                     />
 
                     {unit === "IU" && (
-                        <p className="text-amber-600 dark:text-amber-400 sm:col-span-2 inline-flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
-                            <TriangleAlert
-                                className="mt-0.5 size-3.5 shrink-0"
-                                aria-hidden
-                            />
+                        <Callout tone="warning" className="sm:col-span-2">
                             {IU_FALLBACK_WARNING}
-                        </p>
+                        </Callout>
                     )}
 
                     <FormField
@@ -360,17 +352,13 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                                         (optional)
                                     </span>
                                 </FormLabel>
-                                <div className="relative">
-                                    <FormControl>
-                                        <Input
-                                            inputMode="decimal"
-                                            placeholder="168"
-                                            className="pr-14"
-                                            {...field}
-                                        />
-                                    </FormControl>
-                                    <Suffix unit="hours"/>
-                                </div>
+                                <FormControl>
+                                    <UnitInput
+                                        unit="hours"
+                                        placeholder="168"
+                                        {...field}
+                                    />
+                                </FormControl>
                                 <FormDescription>
                                     Powers concentration curves — e.g. 168 h for a 7-day
                                     half-life.
@@ -380,65 +368,71 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                         )}
                     />
 
-                    <FormField
-                        control={form.control}
-                        name="absorptionHalfLifeHours"
-                        render={({field}) => (
-                            <FormItem>
-                                <FormLabel>
-                                    Absorption half-life{" "}
-                                    <span className="text-muted-foreground font-normal">
-                                        (optional)
-                                    </span>
-                                </FormLabel>
-                                <div className="relative">
-                                    <FormControl>
-                                        <Input
-                                            inputMode="decimal"
-                                            placeholder="1"
-                                            className="pr-14"
-                                            {...field}
-                                        />
-                                    </FormControl>
-                                    <Suffix unit="hours"/>
-                                </div>
-                                <FormDescription>
-                                    For oral/subcutaneous absorption phases (first-order absorption).
-                                </FormDescription>
-                                <FormMessage/>
-                            </FormItem>
-                        )}
-                    />
+                    {/* Rarely needed model inputs, collapsed by default (opened
+                        automatically when set or when they fail validation). */}
+                    <details
+                        className="group sm:col-span-2"
+                        open={advancedOpen || absorptionInvalid}
+                        onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+                    >
+                        <summary className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-sm font-medium outline-none select-none focus-visible:ring-[3px] [&::-webkit-details-marker]:hidden">
+                            <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden/>
+                            Advanced: absorption
+                        </summary>
+                        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                            <FormField
+                                control={form.control}
+                                name="absorptionHalfLifeHours"
+                                render={({field}) => (
+                                    <FormItem>
+                                        <FormLabel>
+                                            Absorption half-life{" "}
+                                            <span className="text-muted-foreground font-normal">
+                                                (optional)
+                                            </span>
+                                        </FormLabel>
+                                        <FormControl>
+                                            <UnitInput
+                                                unit="hours"
+                                                placeholder="1"
+                                                {...field}
+                                            />
+                                        </FormControl>
+                                        <FormDescription>
+                                            For oral/subcutaneous absorption phases (first-order absorption).
+                                        </FormDescription>
+                                        <FormMessage/>
+                                    </FormItem>
+                                )}
+                            />
 
-                    <FormField
-                        control={form.control}
-                        name="absorptionRatePerHour"
-                        render={({field}) => (
-                            <FormItem>
-                                <FormLabel>
-                                    Absorption rate{" "}
-                                    <span className="text-muted-foreground font-normal">
-                                        (optional)
-                                    </span>
-                                </FormLabel>
-                                <div className="relative">
-                                    <FormControl>
-                                        <Input
-                                            inputMode="decimal"
-                                            placeholder="0.693"
-                                            className="pr-14"
-                                            {...field}
-                                        />
-                                    </FormControl>
-                                    <Suffix unit="h⁻¹"/>
-                                </div>
-                                <FormDescription>
-                                    Alternatively set k_a directly (takes precedence if both set).
-                                </FormDescription>
-                                <FormMessage/>
-                            </FormItem>
-                        )}
-                    />
+                            <FormField
+                                control={form.control}
+                                name="absorptionRatePerHour"
+                                render={({field}) => (
+                                    <FormItem>
+                                        <FormLabel>
+                                            Absorption rate{" "}
+                                            <span className="text-muted-foreground font-normal">
+                                                (optional)
+                                            </span>
+                                        </FormLabel>
+                                        <FormControl>
+                                            <UnitInput
+                                                unit="h⁻¹"
+                                                placeholder="0.693"
+                                                {...field}
+                                            />
+                                        </FormControl>
+                                        <FormDescription>
+                                            Alternatively set k_a directly (takes precedence if both set).
+                                        </FormDescription>
+                                        <FormMessage/>
+                                    </FormItem>
+                                )}
+                            />
+                        </div>
+                    </details>
                 </div>
 
                 <Separator/>
@@ -503,17 +497,13 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                                         (optional)
                                     </span>
                                 </FormLabel>
-                                <div className="relative">
-                                    <FormControl>
-                                        <Input
-                                            inputMode="decimal"
-                                            placeholder="1"
-                                            className="pr-14"
-                                            {...field}
-                                        />
-                                    </FormControl>
-                                    <Suffix unit={unit ?? ""}/>
-                                </div>
+                                <FormControl>
+                                    <UnitInput
+                                        unit={unit ?? ""}
+                                        placeholder="1"
+                                        {...field}
+                                    />
+                                </FormControl>
                                 <FormMessage/>
                             </FormItem>
                         )}
@@ -548,13 +538,12 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                         </p>
                     )}
                     {stockPreview.unconvertible > 0 && (
-                        <p className="text-amber-600 dark:text-amber-400 inline-flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
-                            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden/>
+                        <Callout tone="warning">
                             {stockPreview.unconvertible}{" "}
                             {stockPreview.unconvertible === 1 ? "lot uses" : "lots use"}{" "}
                             a content unit that can’t be expressed in {unit}. Those
                             lots are excluded from the total and duration.
-                        </p>
+                        </Callout>
                     )}
                     {stockPreview.pricedLots > 0 && (
                         <p className="bg-muted/30 rounded-lg border px-3 py-2.5 text-xs">
@@ -619,21 +608,14 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                                                 <FormItem>
                                                     <FormLabel>Peptide per vial</FormLabel>
                                                     <div className="flex gap-2">
-                                                        <div className="relative flex-1">
-                                                            <FormControl>
-                                                                <Input
-                                                                    inputMode="decimal"
-                                                                    placeholder="5"
-                                                                    className="pr-12"
-                                                                    {...field}
-                                                                />
-                                                            </FormControl>
-                                                            <Suffix
-                                                                unit={
-                                                                    vialQuantityUnit ?? "mg"
-                                                                }
+                                                        <FormControl>
+                                                            <UnitInput
+                                                                unit={vialQuantityUnit ?? "mg"}
+                                                                wrapperClassName="flex-1"
+                                                                placeholder="5"
+                                                                {...field}
                                                             />
-                                                        </div>
+                                                        </FormControl>
                                                         <FormField
                                                             control={form.control}
                                                             name="vialQuantityUnit"
@@ -686,17 +668,13 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                                             render={({field}) => (
                                                 <FormItem>
                                                     <FormLabel>BAC water added</FormLabel>
-                                                    <div className="relative">
-                                                        <FormControl>
-                                                            <Input
-                                                                inputMode="decimal"
-                                                                placeholder="2"
-                                                                className="pr-14"
-                                                                {...field}
-                                                            />
-                                                        </FormControl>
-                                                        <Suffix unit="mL"/>
-                                                    </div>
+                                                    <FormControl>
+                                                        <UnitInput
+                                                            unit="mL"
+                                                            placeholder="2"
+                                                            {...field}
+                                                        />
+                                                    </FormControl>
                                                     <FormDescription className="text-xs">
                                                         Bacteriostatic water mixed into each
                                                         vial — combined with the peptide mass
@@ -750,13 +728,9 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                     />
                 )}
 
-                {error && (
-                    <p className="text-destructive text-sm" role="alert">
-                        {error}
-                    </p>
-                )}
+                <FormError message={error}/>
 
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"
@@ -772,7 +746,7 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                                 ? "Save changes"
                                 : "Add medication"}
                     </Button>
-                </div>
+                </DialogFooter>
             </form>
 
             <InventoryLotDialog
@@ -826,7 +800,7 @@ export function MedicationFormDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-xl">
+            <DialogContent className="sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle>
                         {medication ? "Edit medication" : "Add medication"}
