@@ -3,7 +3,6 @@
 import * as React from "react";
 import {useForm, useWatch} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
-import {TriangleAlert} from "lucide-react";
 
 import type {MeasurementLog, MeasurementType} from "@/lib/db/types";
 import {effectiveKind} from "@/lib/measurements/derived";
@@ -16,16 +15,13 @@ import {
 import {logMeasurement, updateMeasurementLog} from "@/lib/measurements/service";
 import {measurementTypeIcon} from "@/lib/measurements/constants";
 
+import {FormError, UnitInput, errorMessage} from "@/components/app/form-fields";
 import {Button} from "@/components/ui/button";
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,} from "@/components/ui/form";
 import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
 import {Textarea} from "@/components/ui/textarea";
-
-function errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
 
 // ---------------------------------------------------------------------------
 // Form body (mounts fresh for every dialog session via a key)
@@ -137,20 +133,14 @@ function MeasurementLogForm({
                             render={({field}) => (
                                 <FormItem>
                                     <FormLabel>Systolic</FormLabel>
-                                    <div className="relative">
-                                        <FormControl>
-                                            <Input
-                                                inputMode="numeric"
-                                                placeholder="e.g. 120"
-                                                className="pr-14 tabular-nums"
-                                                {...field}
-                                            />
-                                        </FormControl>
-                                        <span
-                                            className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
-                                            {unit || "mmHg"}
-                                        </span>
-                                    </div>
+                                    <FormControl>
+                                        <UnitInput
+                                            unit={unit || "mmHg"}
+                                            inputMode="numeric"
+                                            placeholder="e.g. 120"
+                                            {...field}
+                                        />
+                                    </FormControl>
                                     <FormMessage/>
                                 </FormItem>
                             )}
@@ -161,20 +151,14 @@ function MeasurementLogForm({
                             render={({field}) => (
                                 <FormItem>
                                     <FormLabel>Diastolic</FormLabel>
-                                    <div className="relative">
-                                        <FormControl>
-                                            <Input
-                                                inputMode="numeric"
-                                                placeholder="e.g. 80"
-                                                className="pr-14 tabular-nums"
-                                                {...field}
-                                            />
-                                        </FormControl>
-                                        <span
-                                            className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
-                                            {unit || "mmHg"}
-                                        </span>
-                                    </div>
+                                    <FormControl>
+                                        <UnitInput
+                                            unit={unit || "mmHg"}
+                                            inputMode="numeric"
+                                            placeholder="e.g. 80"
+                                            {...field}
+                                        />
+                                    </FormControl>
                                     <FormMessage/>
                                 </FormItem>
                             )}
@@ -187,20 +171,13 @@ function MeasurementLogForm({
                         render={({field}) => (
                             <FormItem>
                                 <FormLabel>Value</FormLabel>
-                                <div className="relative">
-                                    <FormControl>
-                                        <Input
-                                            inputMode="decimal"
-                                            placeholder="e.g. 72.4"
-                                            className="pr-14 tabular-nums"
-                                            {...field}
-                                        />
-                                    </FormControl>
-                                    <span
-                                        className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
-                                        {unit}
-                                    </span>
-                                </div>
+                                <FormControl>
+                                    <UnitInput
+                                        unit={unit}
+                                        placeholder="e.g. 72.4"
+                                        {...field}
+                                    />
+                                </FormControl>
                                 <FormMessage/>
                             </FormItem>
                         )}
@@ -247,12 +224,7 @@ function MeasurementLogForm({
                     )}
                 />
 
-                {error && (
-                    <p className="text-destructive flex items-start gap-1.5 text-sm" role="alert">
-                        <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                        {error}
-                    </p>
-                )}
+                <FormError message={error}/>
 
                 <DialogFooter>
                     <Button

@@ -83,6 +83,7 @@ import {
     scheduleToFormValues,
     toScheduleInput,
 } from "../lib/scheduling/schema";
+import {previewScheduleDoses} from "../lib/scheduling/preview";
 import {
     createSchedule,
     deleteDoseLog,
@@ -1680,6 +1681,38 @@ async function main() {
         } catch (error) {
             check("app-written schedules (revisions, pauses) and dose logs pass import validation", false, error instanceof Error ? error.message : String(error));
         }
+    }
+
+    // ------------------------------------------------- schedule form preview
+    {
+        // Monday 2026-03-02 at 10:00 local time.
+        const now = new Date(2026, 2, 2, 10, 0, 0);
+        const base = {...scheduleToFormValues(null), medicationId: "", doseAmount: ""};
+        const daily = previewScheduleDoses(
+            {...base, timeSlot: "custom", timeOfDay: "09:00", startDate: "2026-03-01"},
+            3,
+            now
+        );
+        check(
+            "preview: daily 09:00 skips today's past time and lists the next 3 days",
+            daily?.map((d) => d.toDateString()).join("|") ===
+            [3, 4, 5].map((day) => new Date(2026, 2, day).toDateString()).join("|"),
+            daily?.map((d) => d.toString()).join(", ")
+        );
+        const cycle = previewScheduleDoses(
+            {...base, frequencyType: "cycle", daysOn: "2", daysOff: "1", timeSlot: "custom", timeOfDay: "20:00", startDate: "2026-03-02"},
+            4,
+            now
+        );
+        check(
+            "preview: 2 on / 1 off cycle fires on days 2, 3, 5, 6",
+            cycle?.map((d) => d.getDate()).join(",") === "2,3,5,6",
+            cycle?.map((d) => d.getDate()).join(",")
+        );
+        check(
+            "preview: incomplete cadence yields null",
+            previewScheduleDoses({...base, frequencyType: "custom_interval", intervalDays: ""}, 5, now) === null
+        );
     }
 
     // ---------------------------------------------------------------- summary

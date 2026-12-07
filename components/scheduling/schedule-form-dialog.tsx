@@ -3,10 +3,10 @@
 import * as React from "react";
 import {useForm, useWatch} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
-import {CalendarClock, TriangleAlert} from "lucide-react";
+import {CalendarClock} from "lucide-react";
 
 import type {Medication, Schedule} from "@/lib/db/types";
-import {DOSE_UNITS, doseUnitLabel, medicationTypeMeta} from "@/lib/medications/constants";
+import {doseUnitLabel, medicationTypeMeta} from "@/lib/medications/constants";
 import {
     CUSTOM_SLOT,
     FREQUENCY_LABELS,
@@ -24,9 +24,11 @@ import {
     scheduleToFormValues,
     toScheduleInput,
 } from "@/lib/scheduling/schema";
+import {previewScheduleDoses} from "@/lib/scheduling/preview";
 import {createSchedule, updateSchedule} from "@/lib/scheduling/service";
 import {parseDecimalInput} from "@/lib/units";
 
+import {FormError, UnitInput, UnitSelect, errorMessage} from "@/components/app/form-fields";
 import {Button} from "@/components/ui/button";
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage} from "@/components/ui/form";
@@ -39,10 +41,6 @@ import {cn} from "@/lib/utils";
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * Best-effort schedule assembled from live (possibly incomplete) form values,
@@ -70,6 +68,8 @@ function draftSchedule(values: ScheduleFormValues): Schedule {
         active: true,
     };
 }
+
+const PREVIEW_DAY_FORMAT = new Intl.DateTimeFormat(undefined, {weekday: "short", month: "short", day: "numeric"});
 
 function previewLine(values: ScheduleFormValues): string {
     const draft = draftSchedule(values);
@@ -100,6 +100,7 @@ function ScheduleForm({schedule, medications, onSaved, onCancel}: ScheduleFormPr
     });
 
     const watched = useWatch({control: form.control});
+    const upcoming = previewScheduleDoses(watched as ScheduleFormValues, 5);
     const frequencyType = watched.frequencyType ?? schedule?.frequencyType ?? "daily";
     const timeSlot = watched.timeSlot ?? "morning";
     const medicationId = watched.medicationId ?? "";
@@ -170,20 +171,13 @@ function ScheduleForm({schedule, medications, onSaved, onCancel}: ScheduleFormPr
                         render={({field}) => (
                             <FormItem>
                                 <FormLabel>Dose amount</FormLabel>
-                                <div className="relative">
-                                    <FormControl>
-                                        <Input
-                                            inputMode="decimal"
-                                            placeholder="e.g. 1"
-                                            className="pr-14 tabular-nums"
-                                            {...field}
-                                        />
-                                    </FormControl>
-                                    <span
-                                        className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
-                                        {doseUnitLabel(watched.unit ?? "mg")}
-                                    </span>
-                                </div>
+                                <FormControl>
+                                    <UnitInput
+                                        unit={doseUnitLabel(watched.unit ?? "mg")}
+                                        placeholder="e.g. 1"
+                                        {...field}
+                                    />
+                                </FormControl>
                                 <FormDescription>
                                     Per administration{selectedMedication ? ` of ${selectedMedication.name}` : ""}.
                                 </FormDescription>
@@ -198,20 +192,9 @@ function ScheduleForm({schedule, medications, onSaved, onCancel}: ScheduleFormPr
                         render={({field}) => (
                             <FormItem>
                                 <FormLabel>Dose unit</FormLabel>
-                                <Select onValueChange={field.onChange} value={field.value}>
-                                    <FormControl>
-                                        <SelectTrigger className="w-full">
-                                            <SelectValue/>
-                                        </SelectTrigger>
-                                    </FormControl>
-                                    <SelectContent>
-                                        {DOSE_UNITS.map((value) => (
-                                            <SelectItem key={value} value={value}>
-                                                {doseUnitLabel(value)}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                <FormControl>
+                                    <UnitSelect value={field.value} onValueChange={field.onChange}/>
+                                </FormControl>
                                 <FormMessage/>
                             </FormItem>
                         )}
@@ -317,20 +300,15 @@ function ScheduleForm({schedule, medications, onSaved, onCancel}: ScheduleFormPr
                             render={({field}) => (
                                 <FormItem className="max-w-48">
                                     <FormLabel>Every N days</FormLabel>
-                                    <div className="relative">
-                                        <FormControl>
-                                            <Input
-                                                inputMode="numeric"
-                                                placeholder="3"
-                                                className="pr-12 tabular-nums"
-                                                {...field}
-                                            />
-                                        </FormControl>
-                                        <span
-                                            className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
-                                            days
-                                        </span>
-                                    </div>
+                                    <FormControl>
+                                        <UnitInput
+                                            unit="days"
+                                            inputMode="numeric"
+                                            placeholder="3"
+                                            className="pr-12"
+                                            {...field}
+                                        />
+                                    </FormControl>
                                     <FormDescription>
                                         Counted from the start date — e.g. every 3 days, or 2 for
                                         alternating.
@@ -349,20 +327,15 @@ function ScheduleForm({schedule, medications, onSaved, onCancel}: ScheduleFormPr
                                 render={({field}) => (
                                     <FormItem>
                                         <FormLabel>Days on</FormLabel>
-                                        <div className="relative">
-                                            <FormControl>
-                                                <Input
-                                                    inputMode="numeric"
-                                                    placeholder="5"
-                                                    className="pr-12 tabular-nums"
-                                                    {...field}
-                                                />
-                                            </FormControl>
-                                            <span
-                                                className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
-                                                days
-                                            </span>
-                                        </div>
+                                        <FormControl>
+                                            <UnitInput
+                                                unit="days"
+                                                inputMode="numeric"
+                                                placeholder="5"
+                                                className="pr-12"
+                                                {...field}
+                                            />
+                                        </FormControl>
                                         <FormMessage/>
                                     </FormItem>
                                 )}
@@ -373,20 +346,15 @@ function ScheduleForm({schedule, medications, onSaved, onCancel}: ScheduleFormPr
                                 render={({field}) => (
                                     <FormItem>
                                         <FormLabel>Days off</FormLabel>
-                                        <div className="relative">
-                                            <FormControl>
-                                                <Input
-                                                    inputMode="numeric"
-                                                    placeholder="2"
-                                                    className="pr-12 tabular-nums"
-                                                    {...field}
-                                                />
-                                            </FormControl>
-                                            <span
-                                                className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
-                                                days
-                                            </span>
-                                        </div>
+                                        <FormControl>
+                                            <UnitInput
+                                                unit="days"
+                                                inputMode="numeric"
+                                                placeholder="2"
+                                                className="pr-12"
+                                                {...field}
+                                            />
+                                        </FormControl>
                                         <FormMessage/>
                                     </FormItem>
                                 )}
@@ -522,21 +490,30 @@ function ScheduleForm({schedule, medications, onSaved, onCancel}: ScheduleFormPr
                     />
                 </div>
 
-                {/* Live preview */}
-                <p
-                    className="text-muted-foreground bg-muted/30 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs"
+                {/* Live preview: summary + the next five dose instants */}
+                <div
+                    className="text-muted-foreground bg-muted/30 flex flex-col gap-2 rounded-lg border px-3 py-2.5 text-xs"
                     aria-live="polite"
                 >
-                    <CalendarClock className="mt-0.5 size-3.5 shrink-0" aria-hidden/>
-                    {previewLine(watched as ScheduleFormValues)}
-                </p>
-
-                {error && (
-                    <p className="text-destructive flex items-start gap-1.5 text-sm" role="alert">
-                        <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                        {error}
+                    <p className="flex items-start gap-2">
+                        <CalendarClock className="mt-0.5 size-3.5 shrink-0" aria-hidden/>
+                        {previewLine(watched as ScheduleFormValues)}
                     </p>
-                )}
+                    {upcoming && upcoming.length > 1 && (
+                        <ol aria-label="Next doses" className="flex flex-wrap gap-1.5 pl-5.5">
+                            {upcoming.map((at) => (
+                                <li
+                                    key={at.getTime()}
+                                    className="bg-background text-foreground rounded-md border px-1.5 py-0.5 tabular-nums"
+                                >
+                                    {PREVIEW_DAY_FORMAT.format(at)}
+                                </li>
+                            ))}
+                        </ol>
+                    )}
+                </div>
+
+                <FormError message={error}/>
 
                 <DialogFooter>
                     <Button

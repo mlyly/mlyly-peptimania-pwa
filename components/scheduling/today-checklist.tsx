@@ -2,23 +2,20 @@
 
 import * as React from "react";
 import Link from "next/link";
-import {AlarmClock, CalendarPlus, Check, CheckCheck, MapPin, Plus, Repeat, Undo2,} from "lucide-react";
+import {AlarmClock, CalendarPlus, Check, CheckCheck, Plus, Repeat, Undo2} from "lucide-react";
 
 import {EmptyState as SharedEmptyState} from "@/components/app/empty-state";
 import {Button} from "@/components/ui/button";
 import {Card, CardContent, CardHeader, CardTitle} from "@/components/ui/card";
 import {Checkbox} from "@/components/ui/checkbox";
-import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
-import {Input} from "@/components/ui/input";
 import {Progress} from "@/components/ui/progress";
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
 import type {Medication, Schedule} from "@/lib/db/types";
 import {useHydrated} from "@/lib/hooks/use-hydrated";
 import {useNow} from "@/lib/hooks/use-now";
 import {isInjectableMedicationType, medicationTypeMeta} from "@/lib/medications/constants";
 import {TIME_SLOTS, timeSlotFor, type TimeSlotMeta} from "@/lib/scheduling/constants";
 import {formatClockTime, formatDay} from "@/lib/scheduling/dates";
-import {prefilledDoseAmount, recentInjectionSites} from "@/lib/scheduling/derived";
+import {recentInjectionSites} from "@/lib/scheduling/derived";
 import {
     cyclePhaseStatus,
     dayOccurrences,
@@ -28,10 +25,10 @@ import {
     occurrenceLogTimestamp,
 } from "@/lib/scheduling/occurrences";
 import {deleteDoseLog, logDose, logDoses} from "@/lib/scheduling/service";
-import {decimalInputMessage, parseDecimalInput} from "@/lib/units";
 import {cn} from "@/lib/utils";
 
-import {InjectionSiteDialog, toApproximateInjectionSite} from "@/components/dose-logs/injection-site-dialog";
+import {DoseLogFormDialog} from "@/components/dose-logs/dose-log-form-dialog";
+import {InjectionSiteDialog} from "@/components/dose-logs/injection-site-dialog";
 import {DoseReadout} from "@/components/medications/dose-readout";
 import type {TrackerData} from "./use-tracker-data";
 
@@ -443,13 +440,15 @@ export function TodayChecklist({
                 )}
             </CardContent>
 
-            <AdHocDoseDialog
+            {/* One-off doses use the same form as the Dose Log page. */}
+            <DoseLogFormDialog
                 open={adHocOpen}
                 onOpenChange={setAdHocOpen}
-                data={data}
-                busy={busy}
+                log={null}
+                medications={data.medications}
+                schedules={data.schedules}
                 recentSites={recentSites}
-                onLogged={onChanged}
+                onSaved={onChanged}
             />
 
             <InjectionSiteDialog
@@ -698,248 +697,5 @@ function ChecklistEmpty({
             }
             actions={manage}
         />
-    );
-}
-
-// ---------------------------------------------------------------------------
-// Ad-hoc dose dialog
-// ---------------------------------------------------------------------------
-
-interface AdHocDoseDialogProps {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    data: TrackerData;
-    busy: boolean;
-    recentSites: readonly string[];
-    onLogged: () => void;
-}
-
-function localTimeNow(): string {
-    const now = new Date();
-    return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-}
-
-interface AdHocDoseFormProps {
-    data: TrackerData;
-    busy: boolean;
-    recentSites: readonly string[];
-    onLogged: () => void;
-    onOpenChange: (open: boolean) => void;
-}
-
-/**
- * Form body — mounts fresh for every dialog session via a `key` in the shell,
- * so field defaults (first medication, its schedule dose, current time) are
- * computed at mount instead of through seeding effects.
- */
-function AdHocDoseForm({data, busy, recentSites, onLogged, onOpenChange}: AdHocDoseFormProps) {
-    const first = data.medications[0];
-    const [medicationId, setMedicationId] = React.useState(first?.id ?? "");
-    const [amount, setAmount] = React.useState(() =>
-        String(prefilledDoseAmount(first, data.schedules))
-    );
-    const [time, setTime] = React.useState(localTimeNow());
-    const [notes, setNotes] = React.useState("");
-    const [site, setSite] = React.useState<string | undefined>(undefined);
-    const [siteOpen, setSiteOpen] = React.useState(false);
-    const [error, setError] = React.useState<string | null>(null);
-
-    const selected = data.medications.find((m) => m.id === medicationId);
-    const injectable = isInjectableMedicationType(selected?.type);
-
-    const selectMedication = (id: string) => {
-        setMedicationId(id);
-        const medication = data.medications.find((m) => m.id === id);
-        setAmount(String(prefilledDoseAmount(medication, data.schedules)));
-        setSite(undefined);
-    };
-
-    const submit = async () => {
-        const doseAmount = parseDecimalInput(amount);
-        if (!selected) {
-            setError("Choose a medication.");
-            return;
-        }
-        if (doseAmount === undefined || doseAmount <= 0) {
-            setError(decimalInputMessage(amount, "Enter a dose greater than zero."));
-            return;
-        }
-        if (!/^\d{2}:\d{2}$/.test(time.trim())) {
-            setError("Enter a valid time (HH:MM).");
-            return;
-        }
-        setError(null);
-        try {
-            const [hour, minute] = time.trim().split(":").map(Number);
-            const timestamp = new Date();
-            timestamp.setHours(hour, minute, 0, 0);
-            // Only a time is entered, so a time later than now means last
-            // night's dose logged after midnight — never a future dose.
-            if (timestamp.getTime() > Date.now() + 60_000) {
-                timestamp.setDate(timestamp.getDate() - 1);
-            }
-            await logDose({
-                medicationId: selected.id,
-                doseAmount,
-                unit: selected.unit,
-                timestamp: timestamp.toISOString(),
-                injectionSite: injectable ? site : undefined,
-                notes: notes.trim() || undefined,
-            });
-            onLogged();
-            onOpenChange(false);
-        } catch (submitError: unknown) {
-            setError(submitError instanceof Error ? submitError.message : "Could not log the dose.");
-        }
-    };
-
-    return (
-        <>
-            <div className="flex flex-col gap-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="flex flex-col gap-1.5 text-sm">
-                        <span className="font-medium">Medication</span>
-                        <Select value={medicationId} onValueChange={selectMedication}>
-                            <SelectTrigger className="w-full">
-                                <SelectValue placeholder="Choose…"/>
-                            </SelectTrigger>
-                            <SelectContent>
-                                {data.medications.map((medication) => (
-                                    <SelectItem key={medication.id} value={medication.id}>
-                                        {medication.name}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </label>
-                    <label className="flex flex-col gap-1.5 text-sm">
-                            <span className="font-medium">
-                                Dose{" "}
-                                <span className="text-muted-foreground">
-                                    ({selected?.unit ?? "mg"})
-                                </span>
-                            </span>
-                        <Input
-                            value={amount}
-                            onChange={(event) => setAmount(event.target.value)}
-                            inputMode="decimal"
-                            className="tabular-nums"
-                            aria-label="Dose amount"
-                        />
-                    </label>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="flex flex-col gap-1.5 text-sm">
-                        <span className="font-medium">Time taken</span>
-                        <Input
-                            type="time"
-                            value={time}
-                            onChange={(event) => setTime(event.target.value)}
-                            aria-label="Time of administration"
-                        />
-                        <span className="text-muted-foreground text-xs">
-                            A time later than now is saved as yesterday.
-                        </span>
-                    </label>
-                    <label className="flex flex-col gap-1.5 text-sm">
-                            <span className="font-medium">
-                                Notes{" "}
-                                <span className="text-muted-foreground">(optional)</span>
-                            </span>
-                        <Input
-                            value={notes}
-                            onChange={(event) => setNotes(event.target.value)}
-                            placeholder="Felt fine, took with food…"
-                            maxLength={2000}
-                            aria-label="Notes"
-                        />
-                    </label>
-                </div>
-                {injectable && (
-                    <div className="flex flex-col gap-1.5 text-sm">
-                        <span className="font-medium">
-                            Injection site{" "}
-                            <span className="text-muted-foreground">(optional)</span>
-                        </span>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            className="justify-start"
-                            onClick={() => setSiteOpen(true)}
-                            disabled={busy}
-                        >
-                            <MapPin className="size-4" aria-hidden/>
-                            {site ?? "Choose on body map"}
-                        </Button>
-                    </div>
-                )}
-            </div>
-
-            {error && (
-                <p className="text-destructive text-sm" role="alert">
-                    {error}
-                </p>
-            )}
-
-            <InjectionSiteDialog
-                open={siteOpen}
-                onOpenChange={setSiteOpen}
-                title="Injection site"
-                confirmLabel="Use site"
-                skipLabel="No site"
-                initialSite={toApproximateInjectionSite(site)}
-                recentSites={recentSites}
-                onConfirm={async (picked) => {
-                    setSite(picked);
-                    return true;
-                }}
-            />
-
-            <DialogFooter>
-                <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => onOpenChange(false)}
-                    disabled={busy}
-                >
-                    Cancel
-                </Button>
-                <Button
-                    onClick={() => void submit()}
-                    disabled={busy || data.medications.length === 0}
-                >
-                    Log dose
-                </Button>
-            </DialogFooter>
-        </>
-    );
-}
-
-function AdHocDoseDialog({open, onOpenChange, data, busy, recentSites, onLogged}: AdHocDoseDialogProps) {
-    return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-md">
-                <DialogHeader>
-                    <DialogTitle>Log a dose</DialogTitle>
-                    <DialogDescription>
-                        Record an off-schedule dose. This does not change stock.
-                    </DialogDescription>
-                </DialogHeader>
-
-                {/* Guarded by `open`: the form unmounts on close and remounts
-                    fresh (default-filled) on each open — no seeding effects.
-                    The key pins identity for React reconciliation. */}
-                {open && (
-                    <AdHocDoseForm
-                        key="ad-hoc-dose-form"
-                        data={data}
-                        busy={busy}
-                        recentSites={recentSites}
-                        onLogged={onLogged}
-                        onOpenChange={onOpenChange}
-                    />
-                )}
-            </DialogContent>
-        </Dialog>
     );
 }
