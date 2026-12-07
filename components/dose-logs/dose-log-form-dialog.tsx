@@ -11,7 +11,7 @@ import {doseLogFormSchema, type DoseLogFormValues, doseLogToFormValues, toDoseLo
 import {logDose, updateDoseLog} from "@/lib/scheduling/service";
 
 import {Button} from "@/components/ui/button";
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from "@/components/ui/dialog";
+import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage} from "@/components/ui/form";
 import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
@@ -274,7 +274,7 @@ function DoseLogForm({log, medications, schedules, recentSites, onSaved, onCance
                     </p>
                 )}
 
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"
@@ -290,7 +290,7 @@ function DoseLogForm({log, medications, schedules, recentSites, onSaved, onCance
                                 ? "Save dose"
                                 : "Log dose"}
                     </Button>
-                </div>
+                </DialogFooter>
             </form>
 
             <InjectionSiteDialog
@@ -349,7 +349,7 @@ export function DoseLogFormDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-xl">
+            <DialogContent className="sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle>
                         {log ? "Edit dose" : "Log a dose"}

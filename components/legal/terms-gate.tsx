@@ -89,7 +89,7 @@ function TermsDialog({setSetting}: {
                 }}
             >
                 <header className="flex items-start gap-3">
-                    <TriangleAlert className="mt-1 size-6 shrink-0 text-amber-500" aria-hidden/>
+                    <TriangleAlert className="mt-1 size-6 shrink-0 text-warning" aria-hidden/>
                     <div>
                         <h1 id="terms-gate-title" className="text-xl font-semibold tracking-tight">
                             Terms of Service &amp; Legal Disclaimer

@@ -290,7 +290,7 @@ function ExportCard({refreshSignal}: { refreshSignal: number }) {
                                         <div className="bg-muted h-1 flex-1 overflow-hidden rounded-full">
                                             <div
                                                 className={`size-full rounded-full transition-all ${
-                                                    ["bg-red-500 w-1/4", "bg-red-500 w-1/4", "bg-amber-500 w-2/4", "bg-lime-500 w-3/4", "bg-emerald-500 w-full"][strength.score]
+                                                    ["bg-destructive w-1/4", "bg-destructive w-1/4", "bg-warning-solid w-2/4", "bg-success-solid/60 w-3/4", "bg-success-solid w-full"][strength.score]
                                                 }`}
                                             />
                                         </div>

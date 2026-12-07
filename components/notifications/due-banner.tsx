@@ -32,8 +32,8 @@ export function NotificationDueBanner() {
     if (overdue === 0 && due === 0) return null;
 
     const tone = overdue > 0
-        ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
-        : "border-sky-500/40 bg-sky-500/10 text-sky-900 dark:text-sky-200";
+        ? "border-warning-solid/40 bg-warning-solid/10 text-warning"
+        : "border-info-solid/40 bg-info-solid/10 text-info";
 
     const parts: string[] = [];
     if (overdue > 0) parts.push(`${overdue} overdue`);
@@ -54,7 +54,7 @@ export function NotificationDueBanner() {
             )}
             <span className="min-w-0 flex-1">
                 <span className="font-medium">{parts.join(" · ")}</span>
-                <span className="block text-xs opacity-80">
+                <span className="text-foreground/80 block text-xs">
                     Open Reminders to log, snooze for 15 minutes or skip today’s dose.
                 </span>
             </span>

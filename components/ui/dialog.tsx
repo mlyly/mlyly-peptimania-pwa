@@ -61,7 +61,13 @@ function DialogContent({
             <DialogPrimitive.Content
                 data-slot="dialog-content"
                 className={cn(
-                    "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
+                    // Phones: bottom sheet (full width, thumb-reachable actions,
+                    // slides up). sm+: centred dialog. Both scroll internally
+                    // and keep DialogFooter pinned to the bottom edge.
+                    "fixed inset-x-0 bottom-0 z-50 grid max-h-[92dvh] w-full gap-4 overflow-y-auto overscroll-contain rounded-t-2xl border-t bg-background p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-lg duration-200 outline-none",
+                    "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-bottom data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-bottom",
+                    "sm:inset-x-auto sm:bottom-auto sm:top-[50%] sm:left-[50%] sm:max-h-[88vh] sm:max-w-lg sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:pb-6",
+                    "sm:data-[state=open]:slide-in-from-bottom-2 sm:data-[state=open]:zoom-in-95 sm:data-[state=closed]:slide-out-to-bottom-2 sm:data-[state=closed]:zoom-out-95",
                     className
                 )}
                 {...props}
@@ -85,7 +91,7 @@ function DialogHeader({className, ...props}: React.ComponentProps<"div">) {
     return (
         <div
             data-slot="dialog-header"
-            className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
+            className={cn("flex flex-col gap-1.5 pr-8 text-left", className)}
             {...props}
         />
     )
@@ -103,7 +109,11 @@ function DialogFooter({
         <div
             data-slot="dialog-footer"
             className={cn(
-                "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end",
+                // Sticky action row: stays visible while a long form scrolls.
+                // The negative margins cancel DialogContent's padding so the
+                // bar spans edge to edge; it must be the content's last child
+                // (directly or as the last child of a full-height <form>).
+                "sticky bottom-0 z-10 -mx-6 -mb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col-reverse gap-2 border-t bg-background px-6 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:-mb-6 sm:flex-row sm:justify-end sm:pb-6",
                 className
             )}
             {...props}

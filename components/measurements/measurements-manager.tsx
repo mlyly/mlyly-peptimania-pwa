@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {AlertCircle, MoreHorizontal, Pencil, Plus, Settings2, Trash2, TrendingDown, TrendingUp,} from "lucide-react";
+import {MoreHorizontal, Pencil, Plus, Settings2, Trash2, TrendingDown, TrendingUp,} from "lucide-react";
 
 import type {MeasurementLog, MeasurementType} from "@/lib/db/types";
 import {storageAwareMessage} from "@/lib/db/quota";
@@ -23,6 +23,7 @@ import {toast} from "@/lib/toast";
 import {cn} from "@/lib/utils";
 
 import {ConfirmDialog} from "@/components/app/confirm-dialog";
+import {LoadError} from "@/components/app/load-error";
 import {ListPager} from "@/components/app/list-pager";
 import {usePagedTable} from "@/components/app/use-paged-table";
 import {Badge} from "@/components/ui/badge";
@@ -350,14 +351,7 @@ export function MeasurementsManager() {
     // -- Render ------------------------------------------------------------
 
     if (phase.phase === "error") {
-        return (
-            <Card className="border-destructive/50">
-                <CardContent className="text-destructive flex items-start gap-2 px-4 text-sm">
-                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                    <span>Database error: {phase.message}</span>
-                </CardContent>
-            </Card>
-        );
+        return <LoadError what="Body metrics" message={phase.message}/>;
     }
 
     if (phase.phase === "loading") {
@@ -401,7 +395,7 @@ export function MeasurementsManager() {
                     )}
                 >
                     <Plus className="size-4" aria-hidden/>
-                    New tracker
+                    Add tracker
                 </button>
             </div>
 
@@ -413,16 +407,16 @@ export function MeasurementsManager() {
                             <h2 className="truncate text-sm font-semibold">
                                 {selectedType.name}
                             </h2>
-                            <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
+                            <Badge variant="secondary" className="px-1.5 py-0 text-2xs">
                                 {selectedType.unit}
                             </Badge>
                             {effectiveKind(selectedType) === "blood_pressure" && (
-                                <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
+                                <Badge variant="outline" className="px-1.5 py-0 text-2xs">
                                     sys/dia
                                 </Badge>
                             )}
                             {!selectedIsBuiltin && (
-                                <Badge variant="outline" className="px-1.5 py-0 text-[11px]">
+                                <Badge variant="outline" className="px-1.5 py-0 text-2xs">
                                     custom
                                 </Badge>
                             )}

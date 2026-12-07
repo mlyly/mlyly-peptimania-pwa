@@ -47,7 +47,7 @@ export function SyringeMeter({ml, capacityMl = 1, className}: SyringeMeterProps)
                     className={cn(
                         "absolute inset-y-0 w-[3px] -translate-x-1/2 rounded-full",
                         overCapacity
-                            ? "bg-amber-500 dark:bg-amber-400"
+                            ? "bg-warning-solid"
                             : "bg-primary dark:bg-primary"
                     )}
                     style={{left: `${ratio * 100}%`}}
@@ -56,7 +56,7 @@ export function SyringeMeter({ml, capacityMl = 1, className}: SyringeMeterProps)
             <span
                 className={cn(
                     "text-muted-foreground tabular-nums text-xs whitespace-nowrap",
-                    overCapacity && "text-amber-600 dark:text-amber-400"
+                    overCapacity && "text-warning"
                 )}
             >
                 {label}

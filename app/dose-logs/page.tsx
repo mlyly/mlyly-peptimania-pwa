@@ -1,7 +1,6 @@
 import type {Metadata} from "next";
 
-import {HomeLink} from "@/components/app/home-link";
-import {HomeNav} from "@/components/app/home-nav";
+import {PageShell} from "@/components/app/page-shell";
 import {DoseLogsManager} from "@/components/dose-logs/dose-logs-manager";
 
 export const metadata: Metadata = {
@@ -12,23 +11,11 @@ export const metadata: Metadata = {
 
 export default function DoseLogsPage() {
     return (
-        <div className="flex flex-1 flex-col items-center gap-8 px-4 pb-12">
-            <header className="flex w-full max-w-3xl flex-col gap-3">
-                <div className="flex items-center gap-1">
-                    <HomeLink/>
-                    <h1 className="shrink-0 text-2xl font-semibold tracking-tight">Dose Log</h1>
-                    <HomeNav/>
-                </div>
-                <p className="text-muted-foreground max-w-2xl">
-                    Your complete dose history — scheduled check-offs and one-off doses,
-                    with exact times, amounts, sites and notes. Search, filter, edit or
-                    delete any entry. Everything stays in this browser.
-                </p>
-            </header>
-
-            <main className="flex w-full max-w-3xl flex-col gap-4">
-                <DoseLogsManager/>
-            </main>
-        </div>
+        <PageShell
+            title="Dose Log"
+            description="Every dose you’ve recorded — search, filter, edit or delete any entry."
+        >
+            <DoseLogsManager/>
+        </PageShell>
     );
 }

@@ -73,7 +73,7 @@ function TrendTooltip({active, payload, label, unit}: TrendTooltipProps) {
 
     return (
         <div className="bg-popover text-popover-foreground rounded-lg border p-2.5 shadow-md">
-            <p className="text-muted-foreground text-[11px] tabular-nums">
+            <p className="text-muted-foreground text-2xs tabular-nums">
                 {Number.isFinite(timestamp) ? tooltipFormatter.format(timestamp) : ""}
             </p>
             <div className="mt-1.5 flex flex-col gap-1">
@@ -140,7 +140,7 @@ export function MeasurementTrendChart({rows, kind, unit}: MeasurementTrendChartP
     return (
         <div>
             {isBloodPressure && (
-                <div className="mb-1 flex items-center justify-end gap-3 pr-2 text-[11px]">
+                <div className="mb-1 flex items-center justify-end gap-3 pr-2 text-2xs">
                     <span className="text-muted-foreground flex items-center gap-1.5">
                         <span
                             className="size-2 rounded-full"

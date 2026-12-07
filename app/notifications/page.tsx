@@ -1,8 +1,7 @@
 import type {Metadata} from "next";
 import {Suspense} from "react";
 
-import {HomeLink} from "@/components/app/home-link";
-import {HomeNav} from "@/components/app/home-nav";
+import {PageShell} from "@/components/app/page-shell";
 import {NotificationCentre} from "@/components/notifications/notification-centre";
 import {Card, CardContent, CardHeader} from "@/components/ui/card";
 import {Skeleton} from "@/components/ui/skeleton";
@@ -30,25 +29,13 @@ function CentreSkeleton() {
 
 export default function NotificationsPage() {
     return (
-        <div className="flex flex-1 flex-col items-center gap-8 px-4 pb-12">
-            <header className="flex w-full max-w-3xl flex-col gap-3">
-                <div className="flex items-center gap-1">
-                    <HomeLink/>
-                    <h1 className="shrink-0 text-2xl font-semibold tracking-tight">Reminders</h1>
-                    <HomeNav/>
-                </div>
-                <p className="text-muted-foreground max-w-2xl">
-                    Review what is due, log a dose, snooze it for 15 minutes or skip this
-                    occurrence. Actions update the local schedule and the optional relay
-                    horizon — no dose content is sent to the relay in generic mode.
-                </p>
-            </header>
-
-            <main className="flex w-full max-w-3xl flex-col gap-4">
-                <Suspense fallback={<CentreSkeleton/>}>
-                    <NotificationCentre/>
-                </Suspense>
-            </main>
-        </div>
+        <PageShell
+            title="Reminders"
+            description="What is due now — log it, snooze it for 15 minutes or skip this occurrence."
+        >
+            <Suspense fallback={<CentreSkeleton/>}>
+                <NotificationCentre/>
+            </Suspense>
+        </PageShell>
     );
 }

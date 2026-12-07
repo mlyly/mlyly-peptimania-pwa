@@ -15,7 +15,7 @@ import {
 import {formatAmount, formatNumber, formatPrice, parseDecimalInput} from "@/lib/units";
 
 import {Button} from "@/components/ui/button";
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} from "@/components/ui/dialog";
+import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,} from "@/components/ui/form";
 import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
@@ -407,7 +407,7 @@ function InventoryLotForm({
                     </div>
                 )}
 
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"
@@ -419,7 +419,7 @@ function InventoryLotForm({
                     <Button type="submit" disabled={saving}>
                         {saving ? "Saving…" : isNew ? "Add lot" : "Save lot"}
                     </Button>
-                </div>
+                </DialogFooter>
             </form>
         </Form>
     );
@@ -457,7 +457,7 @@ export function InventoryLotDialog({
                                    }: InventoryLotDialogProps) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-lg">
+            <DialogContent className="sm:max-w-lg">
                 <DialogHeader>
                     <DialogTitle>
                         {isNew ? "Add inventory lot" : "Edit inventory lot"}

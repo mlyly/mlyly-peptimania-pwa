@@ -120,7 +120,7 @@ function ConcentrationTooltip({
 
     return (
         <div className="bg-popover text-popover-foreground min-w-48 rounded-lg border p-2.5 shadow-md">
-            <p className="text-muted-foreground text-[11px] tabular-nums">
+            <p className="text-muted-foreground text-2xs tabular-nums">
                 {Number.isFinite(timestamp)
                     ? tooltipDateFormatter.format(timestamp)
                     : String(label ?? "")}

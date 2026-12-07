@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
-import {AlertCircle, ArrowDownUp, Boxes, Plus, Search, SearchX,} from "lucide-react";
+import {ArrowDownUp, Boxes, Plus, SearchX} from "lucide-react";
 
 import {ConfirmDialog} from "@/components/app/confirm-dialog";
+import {EmptyState, NoResults} from "@/components/app/empty-state";
+import {ListToolbar} from "@/components/app/list-toolbar";
+import {LoadError} from "@/components/app/load-error";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
-import {Card, CardContent} from "@/components/ui/card";
-import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
 import {Skeleton} from "@/components/ui/skeleton";
 import {ensureDatabase, type InventoryLot, type Medication, type MedicationType, type Schedule,} from "@/lib/db";
@@ -310,14 +311,7 @@ export function MedicationsManager() {
     // -- Render ------------------------------------------------------------
 
     if (dbState.phase === "error") {
-        return (
-            <Card className="border-destructive/50">
-                <CardContent className="text-destructive flex items-start gap-2 px-4 text-sm">
-                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden/>
-                    <span>Database error: {dbState.message}</span>
-                </CardContent>
-            </Card>
-        );
+        return <LoadError what="Medications" message={dbState.message ?? "Unknown error"}/>;
     }
 
     if (dbState.phase === "loading") {
@@ -355,55 +349,51 @@ export function MedicationsManager() {
 
     return (
         <div className="flex flex-col gap-3">
-            {/* Toolbar */}
-            <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-36 flex-1">
-                    <Search
-                        className="text-muted-foreground pointer-events-none absolute inset-y-0 left-3 my-auto size-4"
-                        aria-hidden
-                    />
-                    <Input
-                        value={query}
-                        onChange={(event) => setQuery(event.target.value)}
-                        placeholder="Search medications…"
-                        aria-label="Search medications"
-                        className="pl-9"
-                    />
-                </div>
-                <Select
-                    value={typeFilter}
-                    onValueChange={(value) =>
-                        setTypeFilter(value as "all" | MedicationType)
-                    }
-                >
-                    <SelectTrigger aria-label="Filter by type" className="w-32">
-                        <SelectValue/>
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">All types</SelectItem>
-                        {MEDICATION_TYPES.map((value) => (
-                            <SelectItem key={value} value={value}>
-                                {MEDICATION_TYPE_META[value].label}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-                <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortOption)}>
-                    <SelectTrigger aria-label="Sort order" className="w-44">
-                        <ArrowDownUp className="size-4" aria-hidden/>
-                        <SelectValue/>
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="name">Name A–Z</SelectItem>
-                        <SelectItem value="stock">Stock, lowest first</SelectItem>
-                        <SelectItem value="updated">Recently updated</SelectItem>
-                    </SelectContent>
-                </Select>
-                <Button onClick={openCreate}>
-                    <Plus className="size-4" aria-hidden/>
-                    Add
-                </Button>
-            </div>
+            <ListToolbar
+                query={query}
+                onQueryChange={setQuery}
+                searchPlaceholder="Search medications…"
+                searchLabel="Search medications"
+                filters={
+                    <>
+                        <Select
+                            value={typeFilter}
+                            onValueChange={(value) =>
+                                setTypeFilter(value as "all" | MedicationType)
+                            }
+                        >
+                            <SelectTrigger aria-label="Filter by type" className="w-32">
+                                <SelectValue/>
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">All types</SelectItem>
+                                {MEDICATION_TYPES.map((value) => (
+                                    <SelectItem key={value} value={value}>
+                                        {MEDICATION_TYPE_META[value].label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                        <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortOption)}>
+                            <SelectTrigger aria-label="Sort order" className="w-44">
+                                <ArrowDownUp className="size-4" aria-hidden/>
+                                <SelectValue/>
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="name">Name A–Z</SelectItem>
+                                <SelectItem value="stock">Stock, lowest first</SelectItem>
+                                <SelectItem value="updated">Recently updated</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </>
+                }
+                action={
+                    <Button onClick={openCreate}>
+                        <Plus className="size-4" aria-hidden/>
+                        Add medication
+                    </Button>
+                }
+            />
 
             {/* Summary chips */}
             <div className="flex flex-wrap items-center gap-1.5">
@@ -412,8 +402,8 @@ export function MedicationsManager() {
                 </Badge>
                 {summary.low > 0 && (
                     <Badge
-                        variant="outline"
-                        className="border-amber-500/40 bg-amber-500/10 text-amber-700 tabular-nums dark:bg-amber-500/15 dark:text-amber-300"
+                        variant="warning"
+                        className="tabular-nums"
                     >
                         {summary.low} low stock
                     </Badge>
@@ -450,30 +440,19 @@ export function MedicationsManager() {
                     ))}
                 </div>
             ) : medications.length === 0 ? (
-                <Card className="border-dashed">
-                    <CardContent className="flex flex-col items-center gap-3 py-10 text-center">
-                        <div className="bg-muted rounded-full border p-3">
-                            <Boxes className="text-muted-foreground size-6" aria-hidden/>
-                        </div>
-                        <div>
-                            <p className="text-sm font-medium">No medications yet</p>
-                            <p className="text-muted-foreground mt-1 max-w-sm text-sm">
-                                Add your first medication or peptide to track stock,
-                                low-stock alerts, reconstitutions and dose volumes.
-                            </p>
-                        </div>
+                <EmptyState
+                    icon={Boxes}
+                    title="No medications yet"
+                    description="Add your first medication or peptide to track stock, low-stock alerts, reconstitutions and dose volumes."
+                    actions={
                         <Button onClick={openCreate}>
                             <Plus className="size-4" aria-hidden/>
                             Add medication
                         </Button>
-                    </CardContent>
-                </Card>
+                    }
+                />
             ) : (
-                <div
-                    className="text-muted-foreground flex items-center justify-center gap-2 rounded-xl border border-dashed py-10 text-sm">
-                    <SearchX className="size-4" aria-hidden/>
-                    No medications match your search or filter.
-                </div>
+                <NoResults icon={SearchX}>No medications match your search or filter.</NoResults>
             )}
 
             <MedicationFormDialog

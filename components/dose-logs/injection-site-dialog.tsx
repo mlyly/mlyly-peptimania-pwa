@@ -176,10 +176,10 @@ function Zone({label, selected, usedRecently, onSelect, children}: ZoneProps) {
             className={cn(
                 "cursor-pointer outline-none transition-colors",
                 selected
-                    ? "fill-emerald-500/60 stroke-emerald-600"
+                    ? "fill-success-solid/60 stroke-success"
                     : usedRecently
-                        ? "fill-red-500/40 stroke-red-500/70 hover:fill-red-500/55 focus-visible:fill-red-500/55 focus-visible:stroke-red-600"
-                        : "fill-emerald-500/10 stroke-emerald-500/40 hover:fill-emerald-500/25 hover:stroke-emerald-600 focus-visible:fill-emerald-500/30 focus-visible:stroke-emerald-600"
+                        ? "fill-destructive/40 stroke-destructive/70 hover:fill-destructive/55 focus-visible:fill-destructive/55 focus-visible:stroke-destructive"
+                        : "fill-success-solid/10 stroke-success-solid/40 hover:fill-success-solid/25 hover:stroke-success focus-visible:fill-success-solid/30 focus-visible:stroke-success"
             )}
         >
             <title>{label}</title>
@@ -377,7 +377,7 @@ function BodyFigure({
                     {viewerRightSide.charAt(0)}
                 </span>
             </div>
-            <figcaption className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+            <figcaption className="text-muted-foreground text-2xs font-medium tracking-wide uppercase">
                 {view === "front" ? "Front" : "Back"}
             </figcaption>
         </figure>
@@ -437,7 +437,7 @@ export function InjectionSiteDialog({
                                     }: InjectionSiteDialogProps) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-md">
+            <DialogContent className="sm:max-w-md">
                 {/* State lives inside the content, which mounts fresh each time
                     the dialog opens — no reset effect needed. */}
                 <InjectionSiteDialogBody
@@ -573,12 +573,12 @@ function InjectionSiteDialogBody({
                     </div>
                 </div>
                 <div
-                    className="text-muted-foreground flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-[11px]">
+                    className="text-muted-foreground flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center text-2xs">
                     <span>R / L mark the person’s right and left sides.</span>
                     {recentZoneLabels.size > 0 && (
                         <span className="inline-flex items-center gap-1">
                             <span
-                                className="border-red-500/70 bg-red-500/40 inline-block size-2.5 rounded-sm border"
+                                className="border-destructive/70 bg-destructive/40 inline-block size-2.5 rounded-sm border"
                                 aria-hidden
                             />
                             Used in the last 7 days

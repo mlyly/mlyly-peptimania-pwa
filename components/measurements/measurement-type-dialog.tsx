@@ -16,7 +16,7 @@ import {
 import {createMeasurementType, updateMeasurementType} from "@/lib/measurements/service";
 
 import {Button} from "@/components/ui/button";
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} from "@/components/ui/dialog";
+import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,} from "@/components/ui/form";
 import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
@@ -173,7 +173,7 @@ function MeasurementTypeForm({type, logCount, onSaved, onCancel}: MeasurementTyp
                     </p>
                 )}
 
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"
@@ -185,7 +185,7 @@ function MeasurementTypeForm({type, logCount, onSaved, onCancel}: MeasurementTyp
                     <Button type="submit" disabled={saving}>
                         {saving ? "Saving…" : type ? "Save tracker" : "Create tracker"}
                     </Button>
-                </div>
+                </DialogFooter>
             </form>
         </Form>
     );
@@ -222,10 +222,10 @@ export function MeasurementTypeDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-md">
+            <DialogContent className="sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle>
-                        {type ? `Edit ${type.name}` : "New tracker"}
+                        {type ? `Edit ${type.name}` : "Add tracker"}
                     </DialogTitle>
                     <DialogDescription>
                         {type

@@ -3,7 +3,7 @@
 import * as React from "react";
 import {useFieldArray, useForm, useWatch} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
-import {Plus, TriangleAlert} from "lucide-react";
+import {Plus} from "lucide-react";
 
 import type {DoseUnit, MassUnit, Medication, Schedule} from "@/lib/db/types";
 import {
@@ -35,8 +35,9 @@ import {
     parseDecimalInput,
 } from "@/lib/units";
 
+import {Callout} from "@/components/app/callout";
 import {Button} from "@/components/ui/button";
-import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,} from "@/components/ui/dialog";
+import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage,} from "@/components/ui/form";
 import {Input} from "@/components/ui/input";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
@@ -340,13 +341,9 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                     />
 
                     {unit === "IU" && (
-                        <p className="text-amber-600 dark:text-amber-400 sm:col-span-2 inline-flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
-                            <TriangleAlert
-                                className="mt-0.5 size-3.5 shrink-0"
-                                aria-hidden
-                            />
+                        <Callout tone="warning" className="sm:col-span-2">
                             {IU_FALLBACK_WARNING}
-                        </p>
+                        </Callout>
                     )}
 
                     <FormField
@@ -548,13 +545,12 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                         </p>
                     )}
                     {stockPreview.unconvertible > 0 && (
-                        <p className="text-amber-600 dark:text-amber-400 inline-flex items-start gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
-                            <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden/>
+                        <Callout tone="warning">
                             {stockPreview.unconvertible}{" "}
                             {stockPreview.unconvertible === 1 ? "lot uses" : "lots use"}{" "}
                             a content unit that can’t be expressed in {unit}. Those
                             lots are excluded from the total and duration.
-                        </p>
+                        </Callout>
                     )}
                     {stockPreview.pricedLots > 0 && (
                         <p className="bg-muted/30 rounded-lg border px-3 py-2.5 text-xs">
@@ -756,7 +752,7 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                     </p>
                 )}
 
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <DialogFooter>
                     <Button
                         type="button"
                         variant="outline"
@@ -772,7 +768,7 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                                 ? "Save changes"
                                 : "Add medication"}
                     </Button>
-                </div>
+                </DialogFooter>
             </form>
 
             <InventoryLotDialog
@@ -826,7 +822,7 @@ export function MedicationFormDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-xl">
+            <DialogContent className="sm:max-w-xl">
                 <DialogHeader>
                     <DialogTitle>
                         {medication ? "Edit medication" : "Add medication"}

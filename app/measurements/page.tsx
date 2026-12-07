@@ -1,7 +1,6 @@
 import type {Metadata} from "next";
 
-import {HomeLink} from "@/components/app/home-link";
-import {HomeNav} from "@/components/app/home-nav";
+import {PageShell} from "@/components/app/page-shell";
 import {MeasurementsManager} from "@/components/measurements/measurements-manager";
 
 export const metadata: Metadata = {
@@ -12,25 +11,11 @@ export const metadata: Metadata = {
 
 export default function MeasurementsPage() {
     return (
-        <div className="flex flex-1 flex-col items-center gap-8 px-4 pb-12">
-            <header className="flex w-full max-w-3xl flex-col gap-3">
-                <div className="flex items-center gap-1">
-                    <HomeLink/>
-                    <h1 className="shrink-0 text-2xl font-semibold tracking-tight">Body Metrics</h1>
-                    <HomeNav/>
-                </div>
-                <p className="text-muted-foreground max-w-2xl">
-                    Weight and blood pressure come built in; add any tracker you
-                    measure — body fat %, waist, glucose, heart rate — with your own
-                    units. Every tracker gets a trend chart and a day-grouped history
-                    you can extend or prune on the fly. Everything stays in this
-                    browser.
-                </p>
-            </header>
-
-            <main className="flex w-full max-w-3xl flex-col gap-4">
-                <MeasurementsManager/>
-            </main>
-        </div>
+        <PageShell
+            title="Body Metrics"
+            description="Weight, blood pressure and any custom tracker, with trend charts and history."
+        >
+            <MeasurementsManager/>
+        </PageShell>
     );
 }

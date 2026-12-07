@@ -67,12 +67,12 @@ export function ConcentrationSummary({
                 </p>
             )}
             {perVial === 0 && referenceDose && (
-                <p className="text-amber-600 dark:text-amber-400">
+                <p className="text-warning">
                     A single dose exceeds one vial — check the amounts.
                 </p>
             )}
             {label.iuFallback && (
-                <p className="text-amber-600 dark:text-amber-400 inline-flex items-start gap-1.5">
+                <p className="text-warning inline-flex items-start gap-1.5">
                     <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden/>
                     {IU_FALLBACK_WARNING}
                 </p>
@@ -121,7 +121,7 @@ export function ScheduleVolumeList({
                             {scheduleFrequencyLabel(schedule)} · {schedule.timeOfDay}
                         </span>
                         {cycleLabel && (
-                            <span className="inline-flex items-center gap-1 text-[11px]">
+                            <span className="inline-flex items-center gap-1 text-2xs">
                                 <Repeat className="size-3 shrink-0" aria-hidden/>
                                 {cycleLabel}
                             </span>
@@ -144,7 +144,7 @@ export function ScheduleSection({
     if (schedules.length === 0) return null;
     return (
         <div className="bg-muted/20 flex flex-col gap-2 rounded-lg border px-3 py-2.5">
-            <p className="text-muted-foreground inline-flex items-center gap-1.5 text-[11px] font-medium tracking-wide uppercase">
+            <p className="text-muted-foreground inline-flex items-center gap-1.5 text-2xs font-medium tracking-wide uppercase">
                 <CalendarClock className="size-3.5" aria-hidden/>
                 {schedules.length} active {schedules.length === 1 ? "schedule" : "schedules"}
             </p>

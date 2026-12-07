@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import {AlertCircle, ChartSpline, Clock3, Info, Pill, RefreshCw, Sparkles, TriangleAlert,} from "lucide-react";
+import {ChartSpline, Clock3, Info, Pill, RefreshCw, Sparkles, TriangleAlert,} from "lucide-react";
 
 import type {Medication} from "@/lib/db/types";
 import {buildPkConcentrationSeries, type PkResult} from "@/lib/pharmacokinetics";
@@ -26,6 +26,9 @@ import {cn} from "@/lib/utils";
 import {DoseReadout} from "@/components/medications/dose-readout";
 import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
+import {Callout} from "@/components/app/callout";
+import {EmptyState} from "@/components/app/empty-state";
+import {LoadError} from "@/components/app/load-error";
 import {Card, CardContent, CardDescription, CardHeader, CardTitle,} from "@/components/ui/card";
 import {Skeleton} from "@/components/ui/skeleton";
 
@@ -305,19 +308,7 @@ export function PkChartDashboard() {
     }
 
     if (phase.phase === "error") {
-        return (
-            <Card className="border-destructive/40">
-                <CardContent className="flex items-start gap-2 px-4 py-4 text-sm">
-                    <AlertCircle className="text-destructive mt-0.5 size-4 shrink-0" aria-hidden/>
-                    <div>
-                        <p className="font-medium">Could not load local data</p>
-                        <p className="text-muted-foreground mt-1 text-xs">
-                            {phase.message}
-                        </p>
-                    </div>
-                </CardContent>
-            </Card>
-        );
+        return <LoadError what="Chart data" message={phase.message}/>;
     }
 
     const uniqueWarnings = result
@@ -374,10 +365,10 @@ export function PkChartDashboard() {
 
             {data.medications.length === 0 ? (
                 <EmptyState
-                    icon={<Pill className="size-5" aria-hidden/>}
+                    icon={Pill}
                     title="No medications to chart yet"
                     description="Add a medication and its half-life to see an estimated concentration curve."
-                    action={
+                    actions={
                         <Button asChild size="sm">
                             <Link href="/medications">Add a medication</Link>
                         </Button>
@@ -385,10 +376,10 @@ export function PkChartDashboard() {
                 />
             ) : availableMedications.length === 0 ? (
                 <EmptyState
-                    icon={<ChartSpline className="size-5" aria-hidden/>}
+                    icon={ChartSpline}
                     title="No half-life configured"
                     description="The concentration model needs an elimination half-life. Edit a medication to add one, then come back."
-                    action={
+                    actions={
                         <Button asChild size="sm">
                             <Link href="/medications">Edit medications</Link>
                         </Button>
@@ -396,21 +387,19 @@ export function PkChartDashboard() {
                 />
             ) : selectedMedications.length === 0 ? (
                 <EmptyState
-                    icon={<ChartSpline className="size-5" aria-hidden/>}
+                    icon={ChartSpline}
                     title="No curves selected"
                     description="Every medication is toggled off. Show all of them or pick one from the filter above."
-                    action={
+                    actions={
                         <Button size="sm" onClick={selectAll}>
                             Show all medications
                         </Button>
                     }
                 />
             ) : pkState?.error ? (
-                <EmptyState
-                    icon={<AlertCircle className="text-destructive size-5" aria-hidden/>}
-                    title="Could not build the concentration model"
-                    description={pkState.error}
-                />
+                <Callout tone="destructive" title="Could not build the concentration model">
+                    {pkState.error}
+                </Callout>
             ) : result && result.series.length > 0 ? (
                 <>
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -494,7 +483,7 @@ export function PkChartDashboard() {
                                     <p className="text-xs font-medium">
                                         Upcoming doses (after now)
                                     </p>
-                                    <Badge variant="secondary" className="px-1.5 py-0 text-[11px] tabular-nums">
+                                    <Badge variant="secondary" className="px-1.5 py-0 text-2xs tabular-nums">
                                         {upcoming.length}
                                     </Badge>
                                 </div>
@@ -547,7 +536,7 @@ export function PkChartDashboard() {
                                             );
                                         })}
                                         {upcoming.length > 5 && (
-                                            <li className="text-muted-foreground text-[11px]">
+                                            <li className="text-muted-foreground text-2xs">
                                                 +{upcoming.length - 5} more shown as markers
                                                 on the curve
                                             </li>
@@ -592,7 +581,7 @@ export function PkChartDashboard() {
                                 })}
                             </div>
 
-                            <p className="text-muted-foreground mt-3 flex items-start gap-1.5 text-[11px]">
+                            <p className="text-muted-foreground mt-3 flex items-start gap-1.5 text-2xs">
                                 <Info className="mt-0.5 size-3 shrink-0" aria-hidden/>
                                 The chart is split into three equal time slots: two of
                                 history, then the Now line at the start of the third slot —
@@ -607,10 +596,10 @@ export function PkChartDashboard() {
                     </Card>
 
                     {uniqueWarnings.length > 0 && (
-                        <Card className="border-amber-500/40 bg-amber-500/5">
+                        <Card className="border-warning-solid/40 bg-warning-solid/5">
                             <CardContent className="flex items-start gap-2 px-4 py-3 text-xs">
                                 <TriangleAlert
-                                    className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                                    className="mt-0.5 size-4 shrink-0 text-warning"
                                     aria-hidden
                                 />
                                 <div className="flex flex-col gap-1">
@@ -636,7 +625,7 @@ export function PkChartDashboard() {
                 </>
             ) : (
                 <EmptyState
-                    icon={<ChartSpline className="size-5" aria-hidden/>}
+                    icon={ChartSpline}
                     title="No curve could be plotted"
                     description="The selected medications have no usable doses in this window. Log a dose or add an active schedule."
                 />
@@ -661,46 +650,17 @@ function StatCard({
     return (
         <Card className="gap-1 py-3">
             <CardContent className="px-3">
-                <p className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+                <p className="text-muted-foreground text-2xs font-medium tracking-wide uppercase">
                     {label}
                 </p>
                 <p className="mt-1 truncate text-lg font-semibold tabular-nums">
                     {value}
                 </p>
                 {hint && (
-                    <p className="text-muted-foreground mt-0.5 truncate text-[11px]">
+                    <p className="text-muted-foreground mt-0.5 truncate text-2xs">
                         {hint}
                     </p>
                 )}
-            </CardContent>
-        </Card>
-    );
-}
-
-function EmptyState({
-                        icon,
-                        title,
-                        description,
-                        action,
-                    }: {
-    icon: React.ReactNode;
-    title: string;
-    description: string;
-    action?: React.ReactNode;
-}) {
-    return (
-        <Card>
-            <CardContent className="flex flex-col items-start gap-3 px-4 py-6">
-                <span className="bg-muted text-muted-foreground flex size-10 items-center justify-center rounded-lg">
-                    {icon}
-                </span>
-                <div>
-                    <p className="font-medium">{title}</p>
-                    <p className="text-muted-foreground mt-1 max-w-xl text-sm">
-                        {description}
-                    </p>
-                </div>
-                {action}
             </CardContent>
         </Card>
     );

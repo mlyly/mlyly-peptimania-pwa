@@ -129,7 +129,7 @@ export function PkChartControls({
                         <span className="text-muted-foreground text-xs font-medium">
                             Medications
                         </span>
-                        <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
+                        <Badge variant="secondary" className="px-1.5 py-0 text-2xs">
                             {selectedCount} of {availableCount} shown
                         </Badge>
                     </div>
@@ -205,7 +205,7 @@ export function PkChartControls({
                                     <span className="max-w-40 truncate">{medication.name}</span>
                                     {selected && <Check className="size-3 shrink-0" aria-hidden/>}
                                     {!available && (
-                                        <span className="text-muted-foreground text-[10px]">
+                                        <span className="text-muted-foreground text-2xs">
                                             no t½
                                         </span>
                                     )}
@@ -216,7 +216,7 @@ export function PkChartControls({
                 )}
 
                 {unit === "IU" && (
-                    <p className="text-muted-foreground mt-2 text-[11px]">
+                    <p className="text-muted-foreground mt-2 text-2xs">
                         IU uses the app&apos;s 1:1 mg fallback — verify your product&apos;s
                         IU-per-mg if precision matters.
                     </p>

@@ -1,7 +1,6 @@
 import type {Metadata} from "next";
 
-import {HomeLink} from "@/components/app/home-link";
-import {HomeNav} from "@/components/app/home-nav";
+import {PageShell} from "@/components/app/page-shell";
 import {PkChartDashboard} from "@/components/pharmacokinetics/pk-chart-dashboard";
 
 export const metadata: Metadata = {
@@ -12,25 +11,12 @@ export const metadata: Metadata = {
 
 export default function PharmacokineticsPage() {
     return (
-        <div className="flex flex-1 flex-col items-center gap-8 px-4 pb-12">
-            <header className="flex w-full max-w-5xl flex-col gap-3">
-                <div className="flex items-center gap-1">
-                    <HomeLink/>
-                    <h1 className="shrink-0 text-2xl font-semibold tracking-tight">
-                        Concentration Chart
-                    </h1>
-                    <HomeNav/>
-                </div>
-                <p className="text-muted-foreground max-w-2xl">
-                    Estimated first-order elimination curves built from your logged and
-                    scheduled doses. Toggle medications, switch the window and convert the
-                    axes and tooltips between mcg, mg and IU — all in this browser.
-                </p>
-            </header>
-
-            <main className="flex w-full max-w-5xl flex-col gap-4">
-                <PkChartDashboard/>
-            </main>
-        </div>
+        <PageShell
+            title="Concentration Chart"
+            width="wide"
+            description="Estimated first-order elimination curves from your logged and scheduled doses."
+        >
+            <PkChartDashboard/>
+        </PageShell>
     );
 }
