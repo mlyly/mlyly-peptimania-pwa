@@ -15,7 +15,7 @@
 import {z} from "zod";
 
 import type {DoseUnit, InventoryLot, Medication} from "@/lib/db/types";
-import {parseDecimalInput} from "@/lib/units";
+import {decimalInputMessage, parseDecimalInput} from "@/lib/units";
 import {DOSE_UNITS, MASS_UNITS, MEDICATION_TYPES} from "./constants";
 
 // ---------------------------------------------------------------------------
@@ -356,7 +356,7 @@ function checkNumeric(
         ctx.addIssue({
             code: "custom",
             path,
-            message: `${rules.label} must be a number`,
+            message: decimalInputMessage(trimmed, `${rules.label} must be a number`),
         });
         return;
     }

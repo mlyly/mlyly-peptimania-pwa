@@ -55,7 +55,14 @@ import {
     saveInventoryLot,
     updateMedication,
 } from "../lib/medications/service";
-import {convertUnit, mlToSyringeUnits, mlToWholeSyringeUnits} from "../lib/units";
+import {doseLogFormSchema} from "../lib/scheduling/schema";
+import {
+    AMBIGUOUS_DECIMAL_MESSAGE,
+    convertUnit,
+    mlToSyringeUnits,
+    mlToWholeSyringeUnits,
+    parseDecimalInput,
+} from "../lib/units";
 
 let failed = false;
 
@@ -831,6 +838,54 @@ async function main() {
         (await db.medications.get(bpc.id)) === undefined &&
         (await db.schedules.where("medicationId").equals(bpc.id).count()) === 0 &&
         (await db.doseLogs.where("medicationId").equals(bpc.id).count()) === 0
+    );
+
+    // ------------------------------------------- decimal input parsing
+    // A comma may be a decimal separator ("2,5") or a thousands separator
+    // ("1,000"). Reading "1,000" as 1 would be a silent 1000× dosing error, so
+    // ambiguous entries are rejected rather than guessed.
+    const decimalCases: [string, number | undefined][] = [
+        ["2.5", 2.5],
+        ["2,5", 2.5],
+        ["0,125", 0.125],
+        [",5", 0.5],
+        ["1000", 1000],
+        ["  250 ", 250],
+        ["1,25", 1.25],
+        ["1,2500", 1.25],
+        ["1,000", undefined],
+        ["2,500", undefined],
+        ["10,000", undefined],
+        ["1,000.5", undefined],
+        ["1.000,5", undefined],
+        ["1,000,000", undefined],
+        ["1.2.3", undefined],
+        ["abc", undefined],
+        ["", undefined],
+    ];
+    for (const [raw, expected] of decimalCases) {
+        const actual = parseDecimalInput(raw);
+        check(
+            `parseDecimalInput(${JSON.stringify(raw)}) → ${expected}`,
+            actual === expected,
+            `got ${actual}`
+        );
+    }
+    const ambiguousDose = doseLogFormSchema.safeParse({
+        medicationId: "m",
+        doseAmount: "1,000",
+        unit: "mcg",
+        timestamp: "2026-12-07T08:00",
+        injectionSite: "",
+        notes: "",
+    });
+    check(
+        "a dose of \"1,000\" fails validation with the ambiguity hint",
+        !ambiguousDose.success &&
+        ambiguousDose.error.issues.some(
+            (issue) => issue.path[0] === "doseAmount" && issue.message === AMBIGUOUS_DECIMAL_MESSAGE
+        ),
+        ambiguousDose.success ? "accepted" : JSON.stringify(ambiguousDose.error.issues)
     );
 
     if (failed) {

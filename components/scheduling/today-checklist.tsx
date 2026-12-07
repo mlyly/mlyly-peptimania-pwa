@@ -27,7 +27,7 @@ import {
     occurrenceLogTimestamp,
 } from "@/lib/scheduling/occurrences";
 import {deleteDoseLog, logDose, logDoses} from "@/lib/scheduling/service";
-import {parseDecimalInput} from "@/lib/units";
+import {decimalInputMessage, parseDecimalInput} from "@/lib/units";
 import {cn} from "@/lib/utils";
 
 import {InjectionSiteDialog, toApproximateInjectionSite} from "@/components/dose-logs/injection-site-dialog";
@@ -764,7 +764,7 @@ function AdHocDoseForm({data, busy, recentSites, onLogged, onOpenChange}: AdHocD
             return;
         }
         if (doseAmount === undefined || doseAmount <= 0) {
-            setError("Enter a dose greater than zero.");
+            setError(decimalInputMessage(amount, "Enter a dose greater than zero."));
             return;
         }
         if (!/^\d{2}:\d{2}$/.test(time.trim())) {

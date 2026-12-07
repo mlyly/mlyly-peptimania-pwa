@@ -168,8 +168,8 @@ export function doseContribution(
     if (profile.absorptionRatePerHour !== undefined) {
         const ka = profile.absorptionRatePerHour;
         const ke = profile.eliminationRatePerHour;
-        if (Math.abs(ka - ke) < 1e-18) {
-            // Approximate when rates are extremely close to avoid division by zero
+        if (ratesCoincide(ka, ke)) {
+            // Limit of the Bateman function as ka → ke (avoids 0/0 cancellation).
             return (
                 dose.amountMg *
                 profile.concentrationPerMg *
@@ -286,10 +286,27 @@ export function concentrationSeries(
 }
 
 /**
- * Exact highest post-dose concentration in [from, to], evaluated at each dose
- * instant. With instantaneous dosing the curve's local maxima can only occur
- * at dose times (or at `from`), so this is O(D) and independent of chart
- * sampling.
+ * Relative tolerance below which the absorption and elimination rates are
+ * treated as equal. The Bateman form ka/(ka−ke)·(e^(−ke·t) − e^(−ka·t)) loses
+ * all precision to cancellation as the rates converge, so the analytic limit
+ * ka·t·e^(−k·t) is used instead.
+ */
+const RATE_COINCIDENCE_TOLERANCE = 1e-9;
+
+function ratesCoincide(ka: number, ke: number): boolean {
+    return Math.abs(ka - ke) <= RATE_COINCIDENCE_TOLERANCE * Math.max(ka, ke);
+}
+
+/**
+ * Exact highest concentration in [from, to].
+ *
+ * Instantaneous (bolus) dosing: local maxima can only occur at dose times
+ * (or at `from`), so this is O(D) and independent of chart sampling.
+ *
+ * First-order absorption: the curve rises after each dose, so the maximum
+ * lies *between* dose instants. Within a dose-free interval the summed curve
+ * collapses to A·e^(−ke·τ) − B·e^(−ka·τ), which has at most one stationary
+ * point with a closed form, so the exact peak is still found in O(D).
  */
 export function peakConcentration(
     doses: readonly PkDoseEvent[],
@@ -299,6 +316,10 @@ export function peakConcentration(
 ): PkPeak {
     if (to < from) {
         throw new RangeError("Peak window end must not precede its start.");
+    }
+
+    if (profile.absorptionRatePerHour !== undefined) {
+        return absorptionPeak(ensureSorted(doses), profile, profile.absorptionRatePerHour, from, to);
     }
 
     const sorted = ensureSorted(doses);
@@ -330,6 +351,96 @@ export function peakConcentration(
         }
         index += 1;
     }
+
+    return peak;
+}
+
+function absorptionPeak(
+    sorted: readonly PkDoseEvent[],
+    profile: ResolvedPkProfile,
+    ka: number,
+    from: number,
+    to: number
+): PkPeak {
+    const ke = profile.eliminationRatePerHour;
+    const degenerate = ratesCoincide(ka, ke);
+
+    // Running state at instant `at`, summed over every dose taken so far:
+    //  - Bateman: a = Σ c·e^(−ke·age), b = Σ c·e^(−ka·age), c = D·F/V·ka/(ka−ke); C = a − b.
+    //  - ka ≈ ke: q = Σ d·e^(−ke·age), p = Σ d·age·e^(−ke·age), d = D·F/V·ka;   C = p.
+    let a = 0;
+    let b = 0;
+    let p = 0;
+    let q = 0;
+    let at = from;
+
+    const level = () => (degenerate ? p : a - b);
+    const addDose = (dose: PkDoseEvent, ageHours: number) => {
+        const amount = dose.amountMg * profile.concentrationPerMg * ka;
+        if (degenerate) {
+            const decay = Math.exp(-ke * ageHours);
+            q += amount * decay;
+            p += amount * ageHours * decay;
+        } else {
+            const coefficient = amount / (ka - ke);
+            a += coefficient * Math.exp(-ke * ageHours);
+            b += coefficient * Math.exp(-ka * ageHours);
+        }
+    };
+    const advanceTo = (target: number) => {
+        const hours = (target - at) / MS_PER_HOUR;
+        if (hours <= 0) return;
+        if (degenerate) {
+            const decay = Math.exp(-ke * hours);
+            p = (p + q * hours) * decay;
+            q *= decay;
+        } else {
+            a *= Math.exp(-ke * hours);
+            b *= Math.exp(-ka * hours);
+        }
+        at = target;
+    };
+
+    let index = 0;
+    while (index < sorted.length && sorted[index].timestamp <= from) {
+        addDose(sorted[index], (from - sorted[index].timestamp) / MS_PER_HOUR);
+        index += 1;
+    }
+
+    let peak: PkPeak = {timestamp: from, concentration: level()};
+    const consider = (timestamp: number, concentration: number) => {
+        if (concentration > peak.concentration) peak = {timestamp, concentration};
+    };
+
+    /** Checks the interior stationary point of (at, end), then moves to `end`. */
+    const scanUntil = (end: number) => {
+        const spanHours = (end - at) / MS_PER_HOUR;
+        if (spanHours <= 0) return;
+        let tau: number | null = null;
+        if (degenerate) {
+            if (q > 0) tau = 1 / ke - p / q;
+        } else if (a !== 0) {
+            const ratio = (ka * b) / (ke * a);
+            if (ratio > 0 && Number.isFinite(ratio)) tau = Math.log(ratio) / (ka - ke);
+        }
+        if (tau !== null && tau > 0 && tau < spanHours) {
+            const value = degenerate
+                ? Math.exp(-ke * tau) * (p + q * tau)
+                : a * Math.exp(-ke * tau) - b * Math.exp(-ka * tau);
+            consider(at + Math.round(tau * MS_PER_HOUR), value);
+        }
+        advanceTo(end);
+        consider(end, level());
+    };
+
+    while (index < sorted.length && sorted[index].timestamp <= to) {
+        const dose = sorted[index];
+        scanUntil(dose.timestamp);
+        // A dose contributes nothing at its own instant (it has not been absorbed yet).
+        addDose(dose, 0);
+        index += 1;
+    }
+    scanUntil(to);
 
     return peak;
 }

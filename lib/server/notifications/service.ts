@@ -22,6 +22,7 @@ import {
     updateSubscription as updateSubscriptionRow,
     upsertSubscription,
 } from "./db";
+import {isAllowedPushEndpoint} from "./endpoints";
 import {buildReminderPayload, buildTestPayload, pushIsConfigured, safePushError, sendPush} from "./push";
 import type {CreateSubscriptionPayload, SyncPayload} from "./schemas";
 
@@ -29,6 +30,8 @@ export type RelayErrorCode =
     | "relay-not-configured"
     | "invalid-reminders"
     | "endpoint-mismatch"
+    | "endpoint-in-use"
+    | "endpoint-not-allowed"
     | "subscription-not-found"
     | "consent-outdated"
     | "push-failed";
@@ -45,6 +48,8 @@ export class RelayError extends Error {
 }
 
 const DAY_MS = 86_400_000;
+/** Pushes sent in parallel per tick; bounds a tick to ⌈limit / N⌉ request deadlines. */
+const SEND_CONCURRENCY = 10;
 
 /** Public runtime configuration for the client. No secrets. */
 export function publicRelayConfig() {
@@ -122,11 +127,18 @@ export function createSubscription(payload: CreateSubscriptionPayload): {
     if (!pushIsConfigured()) {
         throw new RelayError("relay-not-configured", 503);
     }
+    if (!isAllowedPushEndpoint(payload.subscription.endpoint)) {
+        throw new RelayError(
+            "endpoint-not-allowed",
+            422,
+            "Push endpoint is not a recognised browser push service"
+        );
+    }
     assertCurrentConsent(payload.consent.version);
 
     const now = new Date();
     const reminders = sanitizeReminders(payload, now);
-    const {id, token} = upsertSubscription({
+    const upserted = upsertSubscription({
         endpoint: payload.subscription.endpoint,
         p256dh: payload.subscription.keys.p256dh,
         auth: payload.subscription.keys.auth,
@@ -136,7 +148,13 @@ export function createSubscription(payload: CreateSubscriptionPayload): {
         leadMinutes: payload.preferences.leadMinutes,
         consentVersion: payload.consent.version,
     });
-    replaceReminders(id, reminders, now);
+    if (!upserted) {
+        // The endpoint is registered with different keys: the caller does not
+        // hold that browser subscription, so it may not take it over.
+        throw new RelayError("endpoint-in-use", 409);
+    }
+    const {id, token} = upserted;
+    replaceReminders(id, reminders);
     return {subscriptionId: id, token};
 }
 
@@ -160,7 +178,7 @@ export function updateSubscription(id: string, payload: SyncPayload): void {
         leadMinutes: payload.preferences.leadMinutes,
         consentVersion: payload.consent.version,
     });
-    replaceReminders(id, sanitizeReminders(payload, now), now);
+    replaceReminders(id, sanitizeReminders(payload, now));
     markSubscriptionSeen(id);
 }
 
@@ -201,19 +219,19 @@ export async function processDueReminders(limit = 100): Promise<TickResult> {
         pruned: 0,
     };
 
-    for (const reminder of due) {
+    const deliver = async (reminder: (typeof due)[number]) => {
         const sentAt = new Date();
         const response = await sendPush(reminder, buildReminderPayload(reminder));
         if (response.ok) {
             markReminderSent(reminder.id, sentAt);
             result.sent += 1;
-            continue;
+            return;
         }
 
         if (response.reason === "gone") {
             revokeSubscription(reminder.subscriptionId);
             result.revoked += 1;
-            continue;
+            return;
         }
 
         const code = safePushError(response);
@@ -226,7 +244,19 @@ export async function processDueReminders(limit = 100): Promise<TickResult> {
             markReminderFailed(reminder.id, code);
             result.failed += 1;
         }
-    }
+    };
+
+    // A small worker pool: one slow push service delays only its own slot,
+    // and the whole tick stays well inside the 5-minute sending lease.
+    let next = 0;
+    const workers = Array.from({length: Math.min(SEND_CONCURRENCY, due.length)}, async () => {
+        while (next < due.length) {
+            const reminder = due[next];
+            next += 1;
+            await deliver(reminder);
+        }
+    });
+    await Promise.all(workers);
 
     const pruned = pruneNotificationData(now);
     result.pruned = pruned.reminders + pruned.subscriptions;

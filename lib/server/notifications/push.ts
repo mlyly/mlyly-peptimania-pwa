@@ -10,6 +10,7 @@ import * as webpush from "web-push";
 
 import {getNotificationServerConfig} from "./config";
 import type {DueReminder, SubscriptionRow} from "./db";
+import {isAllowedPushEndpoint} from "./endpoints";
 
 let configuredKey: string | null = null;
 
@@ -116,6 +117,26 @@ function classify(error: unknown): PushSendResult {
     return {ok: false, statusCode, reason: "failed"};
 }
 
+class PushDeadlineError extends Error {
+}
+
+/**
+ * `web-push`'s `timeout` is a socket *idle* timeout; a peer that trickles
+ * bytes can keep a request alive indefinitely. The hard deadline bounds the
+ * whole request so one slow endpoint can never stall a delivery tick.
+ */
+async function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new PushDeadlineError()), ms);
+    });
+    try {
+        return await Promise.race([promise, deadline]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 export async function sendPush(
     subscription: SubscriptionRow | DueReminder,
     payload: PushPayload
@@ -123,12 +144,21 @@ export async function sendPush(
     if (!ensureVapid().configured) {
         return {ok: false, statusCode: null, reason: "retry"};
     }
+    // Rows stored before the allowlist existed are never contacted either.
+    if (!isAllowedPushEndpoint(subscription.endpoint)) {
+        return {ok: false, statusCode: null, reason: "failed"};
+    }
 
+    const {pushTimeoutMs} = getNotificationServerConfig();
     try {
-        await webpush.sendNotification(pushTarget(subscription), JSON.stringify(payload), {
-            TTL: 60 * 60 * 6,
-            urgency: "high",
-        });
+        await withDeadline(
+            webpush.sendNotification(pushTarget(subscription), JSON.stringify(payload), {
+                TTL: 60 * 60 * 6,
+                urgency: "high",
+                timeout: pushTimeoutMs,
+            }),
+            pushTimeoutMs * 2
+        );
         return {ok: true};
     } catch (error) {
         return classify(error);
@@ -139,5 +169,6 @@ export async function sendPush(
 export function safePushError(result: PushSendResult): string {
     if (result.ok) return "";
     if (result.statusCode !== null) return `http-${result.statusCode}`;
+    if (result.reason === "failed") return "endpoint-not-allowed";
     return result.reason;
 }

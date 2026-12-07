@@ -217,58 +217,92 @@ function beginImmediate(database: DatabaseSync): void {
     database.exec("BEGIN IMMEDIATE");
 }
 
+function secretMatches(candidate: string, expected: string): boolean {
+    const a = Buffer.from(candidate, "utf8");
+    const b = Buffer.from(expected, "utf8");
+    return a.length === b.length && timingSafeEqual(a, b);
+}
+
 /**
- * Creates a subscription, or rotates the token and refreshes the stored keys
- * when the same push endpoint registers again (e.g. after local storage was
- * cleared but the browser subscription survived).
+ * Creates a subscription, or rotates the token when the same push
+ * subscription registers again (e.g. after local storage was cleared but the
+ * browser subscription survived).
+ *
+ * Registration is unauthenticated, so re-registering an endpoint that already
+ * exists requires proof of possession of that browser subscription: the
+ * caller must present the same `p256dh` key and `auth` secret. Knowing the
+ * endpoint URL alone is not enough to take over its reminders or revive a
+ * revoked tombstone. Returns `null` on a key mismatch.
  */
-export function upsertSubscription(input: SubscriptionInput): { id: string; token: string } {
+export function upsertSubscription(
+    input: SubscriptionInput
+): { id: string; token: string } | null {
     const database = openDatabase();
     const token = randomBytes(32).toString("base64url");
     const tokenHash = hashToken(token);
     const now = new Date().toISOString();
 
-    database
-        .prepare(
-            `INSERT INTO push_subscriptions
-             (id, token_hash, endpoint, p256dh, auth, timezone, app_version, detail_level,
-              lead_minutes, consent_version, created_at, updated_at, last_seen_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (endpoint) DO UPDATE SET
-                token_hash = excluded.token_hash,
-                p256dh = excluded.p256dh,
-                auth = excluded.auth,
-                timezone = excluded.timezone,
-                app_version = excluded.app_version,
-                detail_level = excluded.detail_level,
-                lead_minutes = excluded.lead_minutes,
-                consent_version = excluded.consent_version,
-                updated_at = excluded.updated_at,
-                last_seen_at = excluded.last_seen_at,
-                revoked_at = NULL`
-        )
-        .run(
-            randomUUID(),
-            tokenHash,
-            input.endpoint,
-            input.p256dh,
-            input.auth,
-            input.timezone,
-            input.appVersion ?? null,
-            input.detailLevel,
-            input.leadMinutes,
-            input.consentVersion,
-            now,
-            now,
-            now
-        );
+    beginImmediate(database);
+    try {
+        const existing = database
+            .prepare("SELECT p256dh, auth FROM push_subscriptions WHERE endpoint = ?")
+            .get(input.endpoint);
+        if (
+            existing &&
+            !(
+                secretMatches(input.p256dh, text(existing, "p256dh")) &&
+                secretMatches(input.auth, text(existing, "auth"))
+            )
+        ) {
+            database.exec("ROLLBACK");
+            return null;
+        }
 
-    const row = database
-        .prepare("SELECT id FROM push_subscriptions WHERE endpoint = ?")
-        .get(input.endpoint);
-    if (!row) throw new Error("subscription-write-failed");
+        database
+            .prepare(
+                `INSERT INTO push_subscriptions
+                 (id, token_hash, endpoint, p256dh, auth, timezone, app_version, detail_level,
+                  lead_minutes, consent_version, created_at, updated_at, last_seen_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT (endpoint) DO UPDATE SET
+                    token_hash = excluded.token_hash,
+                    p256dh = excluded.p256dh,
+                    auth = excluded.auth,
+                    timezone = excluded.timezone,
+                    app_version = excluded.app_version,
+                    detail_level = excluded.detail_level,
+                    lead_minutes = excluded.lead_minutes,
+                    consent_version = excluded.consent_version,
+                    updated_at = excluded.updated_at,
+                    last_seen_at = excluded.last_seen_at,
+                    revoked_at = NULL`
+            )
+            .run(
+                randomUUID(),
+                tokenHash,
+                input.endpoint,
+                input.p256dh,
+                input.auth,
+                input.timezone,
+                input.appVersion ?? null,
+                input.detailLevel,
+                input.leadMinutes,
+                input.consentVersion,
+                now,
+                now,
+                now
+            );
 
-    return {id: text(row, "id"), token};
+        const row = database
+            .prepare("SELECT id FROM push_subscriptions WHERE endpoint = ?")
+            .get(input.endpoint);
+        if (!row) throw new Error("subscription-write-failed");
+        database.exec("COMMIT");
+        return {id: text(row, "id"), token};
+    } catch (error) {
+        database.exec("ROLLBACK");
+        throw error;
+    }
 }
 
 export function getSubscription(id: string): SubscriptionRow | null {
@@ -324,18 +358,19 @@ export function markSubscriptionSeen(id: string): void {
  *
  * - New occurrence keys are inserted.
  * - Existing pending/failed keys are refreshed (idempotent sync).
- * - Pending rows that are still in the future but no longer in the payload
- *   are deleted (a dose was logged, the schedule changed or paused).
+ * - Pending/failed rows that are no longer in the payload are deleted (a dose
+ *   was logged or skipped, the schedule changed or paused) — including rows
+ *   whose due time already passed but which have not been delivered yet
+ *   (waiting for the next tick or for a retry), so a dose logged right at its
+ *   due time never triggers a reminder afterwards.
  * - Already-sent rows stay sent while their due time is unchanged; a moved due
  *   time (snooze) re-arms them so the new instant is delivered.
  */
 export function replaceReminders(
     subscriptionId: string,
-    reminders: ReminderInput[],
-    now: Date = new Date()
+    reminders: ReminderInput[]
 ): { inserted: number; removed: number } {
     const database = openDatabase();
-    const nowIso = now.toISOString();
     const keys = new Set(reminders.map((reminder) => reminder.occurrenceKey));
 
     beginImmediate(database);
@@ -343,9 +378,9 @@ export function replaceReminders(
         const existing = database
             .prepare(
                 `SELECT occurrence_key FROM reminders
-                 WHERE subscription_id = ? AND status IN ('pending', 'failed') AND due_at > ?`
+                 WHERE subscription_id = ? AND status IN ('pending', 'failed')`
             )
-            .all(subscriptionId, nowIso);
+            .all(subscriptionId);
 
         const deleteReminder = database.prepare(
             "DELETE FROM reminders WHERE subscription_id = ? AND occurrence_key = ?"
@@ -406,8 +441,8 @@ export function replaceReminders(
 
 /**
  * Revokes a subscription and deletes its reminders. Keeps a tombstone row so
- * a repeated DELETE stays idempotent and the endpoint cannot be reused by an
- * unauthenticated caller.
+ * a repeated DELETE stays idempotent; re-registering the endpoint requires the
+ * subscription's own keys (see `upsertSubscription`).
  */
 export function revokeSubscription(id: string): void {
     const database = openDatabase();

@@ -750,6 +750,99 @@ function main() {
         elapsed < 2000
     );
 
+    // ------------------------------------------------- absorption-model peaks
+    // With first-order absorption the curve rises after each dose, so the peak
+    // lies between dose instants. Compare the closed-form peak with a dense
+    // 1-minute sampling of the same curve.
+    {
+        const resolvedAbs = resolvePkProfile({halfLifeHours: 168, absorptionHalfLifeHours: 24});
+        if (!resolvedAbs.ok) throw new Error("absorption profile should resolve");
+        const abs = resolvedAbs.profile;
+        const ka = abs.absorptionRatePerHour as number;
+        const ke = abs.eliminationRatePerHour;
+        const t0 = Date.UTC(2026, 0, 1);
+
+        const denseMax = (doses: PkDoseEvent[], from: number, to: number) => {
+            const times: number[] = [];
+            for (let t = from; t <= to; t += 60_000) times.push(t);
+            const values = concentrationSeries(doses, times, abs);
+            let best = 0;
+            let at = from;
+            values.forEach((value, index) => {
+                if (value > best) {
+                    best = value;
+                    at = times[index];
+                }
+            });
+            return {value: best, at};
+        };
+
+        const single = [event("abs-1", t0, 1, "abs")];
+        const singlePeak = peakConcentration(single, abs, t0, t0 + 14 * 24 * H);
+        const tmaxHours = Math.log(ka / ke) / (ka - ke);
+        const expectedPeak = concentrationAt(single, t0 + tmaxHours * H, abs);
+        check(
+            "absorption peak of one dose sits at the analytic t_max (not at the dose)",
+            Math.abs(singlePeak.timestamp - (t0 + tmaxHours * H)) <= 1000 &&
+            near(singlePeak.concentration, expectedPeak, 1e-9) &&
+            singlePeak.concentration > 0.7,
+            `peak ${singlePeak.concentration} at ${(singlePeak.timestamp - t0) / H} h, expected ${expectedPeak} at ${tmaxHours} h`
+        );
+
+        // Weekly doses over six weeks, plus a residual from a dose before the window.
+        const weekly = [-7, 0, 7, 14, 21, 28, 35].map((day, index) =>
+            event(`abs-w${index}`, t0 + day * 24 * H, index === 3 ? 2 : 1, "abs")
+        );
+        const from = t0 + 2 * 24 * H;
+        const to = t0 + 45 * 24 * H;
+        const multiPeak = peakConcentration(weekly, abs, from, to);
+        const sampled = denseMax(weekly, from, to);
+        check(
+            "absorption peak over repeated doses matches dense sampling",
+            multiPeak.concentration >= sampled.value - 1e-12 &&
+            multiPeak.concentration - sampled.value < 1e-6 &&
+            Math.abs(multiPeak.timestamp - sampled.at) <= 60_000,
+            `closed form ${multiPeak.concentration} @${multiPeak.timestamp}, sampled ${sampled.value} @${sampled.at}`
+        );
+        check(
+            "absorption peak equals the curve value at the reported instant",
+            near(concentrationAt(weekly, multiPeak.timestamp, abs), multiPeak.concentration, 1e-9)
+        );
+
+        // Window that ends while the curve is still rising: the peak is the window end.
+        const rising = peakConcentration(single, abs, t0, t0 + 10 * H);
+        check(
+            "rising-only window peaks at its end",
+            rising.timestamp === t0 + 10 * H &&
+            near(rising.concentration, concentrationAt(single, t0 + 10 * H, abs), 1e-9)
+        );
+
+        // ka == ke: the Bateman form is 0/0; the analytic limit peaks at 1/k.
+        const resolvedFlat = resolvePkProfile({halfLifeHours: 24, absorptionHalfLifeHours: 24});
+        if (!resolvedFlat.ok) throw new Error("equal-rate profile should resolve");
+        const flat = resolvedFlat.profile;
+        const flatPeak = peakConcentration(single, flat, t0, t0 + 10 * 24 * H);
+        const flatTmax = 1 / flat.eliminationRatePerHour;
+        check(
+            "equal absorption/elimination rates peak at 1/k with a finite value",
+            Math.abs(flatPeak.timestamp - (t0 + flatTmax * H)) <= 1000 &&
+            Number.isFinite(flatPeak.concentration) &&
+            near(flatPeak.concentration, concentrationAt(single, t0 + flatTmax * H, flat), 1e-9),
+            `peak ${flatPeak.concentration} at ${(flatPeak.timestamp - t0) / H} h, expected ${flatTmax} h`
+        );
+
+        // Nearly equal rates must stay numerically stable (no cancellation blow-up).
+        const near1 = resolvePkProfile({eliminationRatePerHour: 0.03, absorptionRatePerHour: 0.03 * (1 + 1e-12)});
+        if (!near1.ok) throw new Error("near-equal profile should resolve");
+        const nearValue = concentrationAt(single, t0 + 20 * H, near1.profile);
+        const limitValue = 0.03 * 20 * Math.exp(-0.03 * 20);
+        check(
+            "near-equal rates use the stable limit form",
+            near(nearValue, limitValue, 1e-6),
+            `${nearValue} vs ${limitValue}`
+        );
+    }
+
     // ---------------------------------------------------------------- summary
     if (failed) {
         console.error("\nPK smoke test FAILED");

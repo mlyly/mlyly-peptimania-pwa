@@ -32,6 +32,13 @@ export interface NotificationServerConfig {
     subscriptionRetentionDays: number;
     /** Days after `sent_at` that delivered reminders are pruned. */
     sentRetentionDays: number;
+    /**
+     * Extra push-service hostnames accepted besides the built-in browser push
+     * services (see `endpoints.ts`). A name also matches its subdomains.
+     */
+    extraPushHosts: string[];
+    /** Per-request timeout for a push-service request, in milliseconds. */
+    pushTimeoutMs: number;
 }
 
 const DEFAULT_DB_PATH = ".data/notifications.sqlite";
@@ -39,6 +46,7 @@ const DEFAULT_MAX_REMINDERS = 1000;
 const DEFAULT_HORIZON_DAYS = 30;
 const DEFAULT_SUBSCRIPTION_RETENTION_DAYS = 90;
 const DEFAULT_SENT_RETENTION_DAYS = 7;
+const DEFAULT_PUSH_TIMEOUT_MS = 10_000;
 
 function envString(name: string): string | null {
     const value = process.env[name]?.trim();
@@ -101,5 +109,10 @@ export function getNotificationServerConfig(): NotificationServerConfig {
             1,
             365
         ),
+        extraPushHosts: (envString("NOTIFICATIONS_EXTRA_PUSH_HOSTS") ?? "")
+            .split(",")
+            .map((host) => host.trim().toLowerCase().replace(/^\.+/, ""))
+            .filter(Boolean),
+        pushTimeoutMs: envInt("NOTIFICATIONS_PUSH_TIMEOUT_MS", DEFAULT_PUSH_TIMEOUT_MS, 100, 60_000),
     };
 }

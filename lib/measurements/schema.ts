@@ -11,7 +11,7 @@ import {z} from "zod";
 
 import type {MeasurementLog, MeasurementType, MeasurementValueKind} from "@/lib/db/types";
 import {DATETIME_LOCAL_PATTERN, datetimeLocalToIso, isoToDatetimeLocal} from "@/lib/scheduling/dates";
-import {parseDecimalInput} from "@/lib/units";
+import {decimalInputMessage, parseDecimalInput} from "@/lib/units";
 import {
     BLOOD_PRESSURE_PATTERN,
     DIASTOLIC_RANGE,
@@ -201,7 +201,7 @@ export const measurementLogFormSchema = z
                 ctx.addIssue({
                     code: "custom",
                     path: ["numericValue"],
-                    message: "Value must be greater than zero",
+                    message: decimalInputMessage(raw, "Value must be greater than zero"),
                 });
             } else if (value > MAX_MEASUREMENT_VALUE) {
                 ctx.addIssue({

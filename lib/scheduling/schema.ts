@@ -18,7 +18,7 @@ import {z} from "zod";
 
 import type {DoseLog, DoseUnit, Medication, Schedule, Weekday} from "@/lib/db/types";
 import {DOSE_UNITS} from "@/lib/medications/constants";
-import {parseDecimalInput} from "@/lib/units";
+import {decimalInputMessage, parseDecimalInput} from "@/lib/units";
 import {MAX_SITE_LENGTH, WEEKDAYS} from "./constants";
 import {
     DATE_ONLY_PATTERN,
@@ -264,7 +264,11 @@ export const scheduleFormSchema = z
         } else {
             const amount = parseDecimalInput(dose);
             if (amount === undefined || amount <= 0) {
-                ctx.addIssue({code: "custom", path: ["doseAmount"], message: "Dose must be greater than zero"});
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["doseAmount"],
+                    message: decimalInputMessage(dose, "Dose must be greater than zero"),
+                });
             } else if (amount > 1e9) {
                 ctx.addIssue({code: "custom", path: ["doseAmount"], message: "Dose looks too large"});
             }
@@ -490,7 +494,11 @@ export const doseLogFormSchema = z
         } else {
             const amount = parseDecimalInput(dose);
             if (amount === undefined || amount <= 0) {
-                ctx.addIssue({code: "custom", path: ["doseAmount"], message: "Dose must be greater than zero"});
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["doseAmount"],
+                    message: decimalInputMessage(dose, "Dose must be greater than zero"),
+                });
             } else if (amount > 1e9) {
                 ctx.addIssue({code: "custom", path: ["doseAmount"], message: "Dose looks too large"});
             }

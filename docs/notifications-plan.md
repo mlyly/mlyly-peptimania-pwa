@@ -288,11 +288,22 @@ Response `201`:
 }
 ```
 
+The endpoint must be an HTTPS URL on a browser push service (`fcm.googleapis.com`,
+`android.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`,
+`*.notify.windows.com`, plus any `NOTIFICATIONS_EXTRA_PUSH_HOSTS`); anything else returns
+`422 endpoint-not-allowed`, so the relay cannot be aimed at arbitrary hosts. Re-registering an
+endpoint that already exists (also a revoked one) rotates its token only when the request carries
+the same `p256dh` and `auth` keys; otherwise it returns `409 endpoint-in-use`, and the client
+replaces its browser subscription (new endpoint) and registers again. Knowing an endpoint URL is
+therefore not enough to take over its reminders.
+
 ### `PUT /v1/subscriptions/:id`
 
 Replace timezone, preferences and the pending reminder horizon. Send every current future
 occurrence (idempotent by `occurrenceKey`); the server deletes pending rows for the
-subscription that are not in the payload and are still in the future. A different push
+subscription that are not in the payload — including past-due rows that have not been
+delivered yet (waiting for the next tick or a retry), so a dose logged at its due time is never
+pushed afterwards. A different push
 endpoint for the same subscription id returns `409`, which tells the client to create a new
 subscription.
 
@@ -640,6 +651,8 @@ device from the last sync snapshot, then asks any open page to run a full sync).
 | `NOTIFICATIONS_HORIZON_DAYS`                | `30`                             | Horizon advertised to clients                    |
 | `NOTIFICATIONS_SUBSCRIPTION_RETENTION_DAYS` | `90`                             | Revoked-subscription tombstone retention         |
 | `NOTIFICATIONS_SENT_RETENTION_DAYS`         | `7`                              | Delivered-reminder retention                     |
+| `NOTIFICATIONS_EXTRA_PUSH_HOSTS`            | —                                | Extra push-service hostnames (subdomains match)  |
+| `NOTIFICATIONS_PUSH_TIMEOUT_MS`             | `10000`                          | Per-push request timeout (hard cap: 2×)          |
 | `NEXT_PUBLIC_NOTIFICATION_RELAY_URL`        | same origin                      | Optional external relay base URL                 |
 
 Without VAPID keys the app builds and runs normally: `/v1/config` returns

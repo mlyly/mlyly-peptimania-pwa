@@ -6,10 +6,13 @@
  *
  * Exercises: consent gating, snooze re-arming of already-sent reminders,
  * attempt counting and retry/failed classification, idempotent DELETE, the
- * generic payload contents, override retention and the 500-entry cap.
+ * generic payload contents, override retention and the 500-entry cap; removal
+ * of past-due reminders once their dose is logged, endpoint takeover
+ * protection, the push-service allowlist and the push request timeout.
  */
 import {createECDH, randomBytes} from "node:crypto";
 import {rmSync} from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -26,7 +29,10 @@ import {
     markReminderFailed,
     markReminderRetry,
     markReminderSent,
+    replaceReminders,
+    upsertSubscription,
 } from "../lib/server/notifications/db";
+import {isAllowedPushEndpoint} from "../lib/server/notifications/endpoints";
 import {buildReminderPayload, type PushPayload} from "../lib/server/notifications/push";
 import {
     createSubscription,
@@ -44,6 +50,9 @@ process.env.VAPID_PUBLIC_KEY = vapid.publicKey;
 process.env.VAPID_PRIVATE_KEY = vapid.privateKey;
 process.env.NOTIFICATIONS_DB_PATH = dbPath;
 process.env.NOTIFICATIONS_SCHEDULER = "0";
+// Loopback stands in for a push service in the transport tests below.
+process.env.NOTIFICATIONS_EXTRA_PUSH_HOSTS = "127.0.0.1";
+process.env.NOTIFICATIONS_PUSH_TIMEOUT_MS = "300";
 
 let failed = false;
 
@@ -230,6 +239,231 @@ async function main(): Promise<void> {
     check("override cap keeps 500 entries", Object.keys(capped).length === 500);
     check("override cap keeps the newest action", `s-509@${day(0)}` in capped);
     check("override cap drops the oldest action", !(`s-0@${day(0)}` in capped));
+
+    // ------------------------------------------------------------------
+    // A dose logged after its due time, before the reminder went out (next
+    // tick, or waiting for a retry), must not be pushed afterwards.
+    const logged = createSubscription({
+        subscription: newSubscription("https://fcm.googleapis.com/fcm/send/smoke-logged"),
+        client,
+        preferences,
+        consent,
+        reminders: [
+            {occurrenceKey: "late@2026-12-07", dueAt: iso(now - 30_000)},
+            {occurrenceKey: "later@2026-12-07", dueAt: iso(now + 60 * MINUTE)},
+        ],
+    } as never);
+    // The user logs the overdue dose: the client syncs a horizon without it.
+    updateSubscription(logged.subscriptionId, {
+        client,
+        preferences,
+        consent,
+        reminders: [{occurrenceKey: "later@2026-12-07", dueAt: iso(now + 60 * MINUTE)}],
+    } as never);
+    check(
+        "past-due reminder is dropped once its dose is logged",
+        claimDueReminders(10, new Date(now + MINUTE)).length === 0
+    );
+    check(
+        "future reminders still in the horizon are kept",
+        claimDueReminders(10, new Date(now + 61 * MINUTE)).map((r) => r.occurrenceKey).join() ===
+        "later@2026-12-07"
+    );
+
+    // Same for a reminder parked in retry backoff.
+    replaceReminders(logged.subscriptionId, [
+        {
+            occurrenceKey: "retry@2026-12-07",
+            dueAt: iso(now - MINUTE),
+            expiresAt: iso(now + 86_400_000),
+        },
+    ]);
+    const [backoff] = claimDueReminders(10, new Date(now));
+    if (backoff) markReminderRetry(backoff.id, "http-503", new Date(now + 5 * MINUTE));
+    replaceReminders(logged.subscriptionId, []);
+    check(
+        "reminder waiting for a retry is dropped once its dose is logged",
+        backoff !== undefined && claimDueReminders(10, new Date(now + 10 * MINUTE)).length === 0
+    );
+    deleteSubscription(logged.subscriptionId);
+
+    // ------------------------------------------------------------------
+    // Endpoint takeover: knowing a push endpoint URL is not enough to
+    // re-register it; the caller must hold the subscription's keys.
+    const victimSubscription = newSubscription("https://fcm.googleapis.com/fcm/send/smoke-victim");
+    const victim = createSubscription({
+        subscription: victimSubscription,
+        client,
+        preferences,
+        consent,
+        reminders: [{occurrenceKey: "victim@2026-12-07", dueAt: iso(now + 30 * MINUTE)}],
+    } as never);
+    const attackerKeys = newSubscription(victimSubscription.endpoint);
+    try {
+        createSubscription({
+            subscription: attackerKeys,
+            client,
+            preferences,
+            consent,
+            reminders: [],
+        } as never);
+        check("re-registering an endpoint with other keys is refused", false);
+    } catch (error) {
+        check(
+            "re-registering an endpoint with other keys is refused",
+            error instanceof RelayError && error.code === "endpoint-in-use" && error.status === 409
+        );
+    }
+    check(
+        "the owner's token keeps working after a takeover attempt",
+        authenticateSubscription(victim.subscriptionId, victim.token) !== null
+    );
+    check(
+        "the owner's reminders survive a takeover attempt",
+        claimDueReminders(10, new Date(now + 31 * MINUTE)).some(
+            (r) => r.occurrenceKey === "victim@2026-12-07"
+        )
+    );
+    check(
+        "the store layer also refuses a key mismatch",
+        upsertSubscription({
+            endpoint: victimSubscription.endpoint,
+            p256dh: attackerKeys.keys.p256dh,
+            auth: attackerKeys.keys.auth,
+            timezone: "UTC",
+            detailLevel: "generic",
+            leadMinutes: 0,
+            consentVersion: NOTIFICATIONS_CONSENT_VERSION,
+        }) === null
+    );
+
+    // The real owner (same keys, e.g. after clearing site data) may re-register.
+    const reRegistered = createSubscription({
+        subscription: victimSubscription,
+        client,
+        preferences,
+        consent,
+        reminders: [],
+    } as never);
+    check(
+        "the same browser subscription can re-register and gets a fresh token",
+        reRegistered.subscriptionId === victim.subscriptionId &&
+        authenticateSubscription(victim.subscriptionId, reRegistered.token) !== null &&
+        authenticateSubscription(victim.subscriptionId, victim.token) === null
+    );
+
+    // A revoked tombstone cannot be revived by someone without the keys.
+    deleteSubscription(victim.subscriptionId);
+    try {
+        createSubscription({
+            subscription: attackerKeys,
+            client,
+            preferences,
+            consent,
+            reminders: [],
+        } as never);
+        check("a revoked endpoint cannot be revived with other keys", false);
+    } catch (error) {
+        check(
+            "a revoked endpoint cannot be revived with other keys",
+            error instanceof RelayError && error.code === "endpoint-in-use" &&
+            authenticateSubscription(victim.subscriptionId, reRegistered.token) === null
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Push-service allowlist: the relay only talks to browser push services.
+    const allowed = [
+        "https://fcm.googleapis.com/fcm/send/abc",
+        "https://updates.push.services.mozilla.com/wpush/v2/abc",
+        "https://web.push.apple.com/QH4abc",
+        "https://wns2-par02p.notify.windows.com/w/?token=abc",
+    ];
+    const refused = [
+        "http://fcm.googleapis.com/fcm/send/abc",
+        "https://169.254.169.254/latest/meta-data",
+        "https://internal.example.com/admin",
+        "https://fcm.googleapis.com.evil.example/fcm/send/abc",
+        "https://evilfcm.googleapis.com.example/x",
+        "https://notfcm.googleapis.example/x",
+        "https://user:pass@fcm.googleapis.com/fcm/send/abc",
+        "not a url",
+    ];
+    check(
+        "browser push services are allowed",
+        allowed.every((endpoint) => isAllowedPushEndpoint(endpoint))
+    );
+    for (const endpoint of refused) {
+        check(`refused endpoint: ${endpoint}`, !isAllowedPushEndpoint(endpoint));
+    }
+    try {
+        createSubscription({
+            subscription: newSubscription("https://169.254.169.254/latest/meta-data"),
+            client,
+            preferences,
+            consent,
+            reminders: [],
+        } as never);
+        check("registering a non-push-service endpoint is refused", false);
+    } catch (error) {
+        check(
+            "registering a non-push-service endpoint is refused",
+            error instanceof RelayError && error.code === "endpoint-not-allowed"
+        );
+    }
+
+    // A row stored before the allowlist existed is never contacted.
+    const legacy = upsertSubscription({
+        endpoint: "https://internal.example.com/legacy",
+        p256dh: newSubscription("x").keys.p256dh,
+        auth: newSubscription("x").keys.auth,
+        timezone: "UTC",
+        detailLevel: "generic",
+        leadMinutes: 0,
+        consentVersion: NOTIFICATIONS_CONSENT_VERSION,
+    });
+    if (legacy) {
+        replaceReminders(legacy.id, [
+            {occurrenceKey: "legacy@2026-12-07", dueAt: iso(now - MINUTE), expiresAt: iso(now + 86_400_000)},
+        ]);
+    }
+    const legacyTick = await processDueReminders(10);
+    check(
+        "a stored non-push-service endpoint is failed without a request",
+        legacy !== null && legacyTick.failed === 1 && legacyTick.sent === 0
+    );
+    if (legacy) deleteSubscription(legacy.id);
+
+    // ------------------------------------------------------------------
+    // Timeout: an endpoint that accepts the connection and never answers
+    // must not stall the delivery tick (and every other user's reminders).
+    const sockets = new Set<net.Socket>();
+    const hangServer = net.createServer((socket) => {
+        sockets.add(socket);
+        socket.on("close", () => sockets.delete(socket));
+    });
+    await new Promise<void>((resolve) => hangServer.listen(0, "127.0.0.1", resolve));
+    const port = (hangServer.address() as net.AddressInfo).port;
+    const hanging = createSubscription({
+        subscription: newSubscription(`https://127.0.0.1:${port}/hang`),
+        client,
+        preferences,
+        consent,
+        reminders: [{occurrenceKey: "hang@2026-12-07", dueAt: iso(now - MINUTE)}],
+    } as never);
+    const started = Date.now();
+    const hangTick = await Promise.race([
+        processDueReminders(10),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 5_000)),
+    ]);
+    const elapsed = Date.now() - started;
+    check(
+        `a hanging push endpoint times out and is retried (${elapsed} ms)`,
+        hangTick !== null && hangTick.retried === 1 && elapsed < 2_000
+    );
+    deleteSubscription(hanging.subscriptionId);
+    for (const socket of sockets) socket.destroy();
+    await new Promise<void>((resolve) => hangServer.close(() => resolve()));
 
     closeNotificationDatabase();
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${dbPath}${suffix}`, {force: true});

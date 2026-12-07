@@ -87,17 +87,46 @@ export function roundAmount(value: number, fractionDigits = 6): number {
     return Math.round(value * factor) / factor;
 }
 
+/** Shown when a typed number could be read as either a decimal or a thousands group. */
+export const AMBIGUOUS_DECIMAL_MESSAGE =
+    "Ambiguous number — don't use thousands separators (write 1000, or 1.5 / 1,5 for decimals)";
+
+/**
+ * True when the input uses a comma in a way that could be a thousands
+ * separator: more than one "."/"," in total (e.g. "1,000.5", "1.000,5",
+ * "1,000,000"), or a single comma followed by exactly three digits after a
+ * non-zero integer part ("1,000", "2,500"). Reading those as decimals would
+ * silently turn a dose of one thousand into one, so they are rejected
+ * instead. "0,125" stays unambiguous (a thousands group never follows a
+ * lone zero).
+ */
+export function isAmbiguousDecimalInput(raw: string): boolean {
+    const trimmed = raw.trim().replace(/^[+-]/, "");
+    const separators = trimmed.match(/[.,]/g)?.length ?? 0;
+    if (separators > 1) return true;
+    return /^0*[1-9]\d*,\d{3}$/.test(trimmed);
+}
+
 /**
  * Parses a user-entered decimal number. Accepts both "." and "," as the
  * decimal separator (e.g. "2,5" → 2.5), so locale keyboards work as-is.
- * Returns `undefined` for blank or non-numeric input.
+ * Returns `undefined` for blank or non-numeric input, and for ambiguous input
+ * that could contain a thousands separator (see `isAmbiguousDecimalInput`).
  */
 export function parseDecimalInput(raw: string): number | undefined {
     const trimmed = raw.trim();
     if (trimmed === "") return undefined;
-    // Treat commas as decimal separators instead of rejecting the entry.
-    const value = Number(trimmed.replace(/,/g, "."));
+    if (isAmbiguousDecimalInput(trimmed)) return undefined;
+    const value = Number(trimmed.replace(",", "."));
     return Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * Validation message for a non-blank numeric field whose value did not parse:
+ * the ambiguity hint when that is why, otherwise `fallback`.
+ */
+export function decimalInputMessage(raw: string, fallback: string): string {
+    return isAmbiguousDecimalInput(raw) ? AMBIGUOUS_DECIMAL_MESSAGE : fallback;
 }
 
 const amountFormatter = new Intl.NumberFormat(undefined, {

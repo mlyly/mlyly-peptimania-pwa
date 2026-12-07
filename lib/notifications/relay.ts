@@ -388,7 +388,34 @@ async function buildSyncBody(
     };
 }
 
-function relayHttpError(status: number): Error {
+/**
+ * The push endpoint is already registered on the relay with different keys
+ * (`409 endpoint-in-use`). The fix is a fresh browser subscription, which
+ * comes with a new endpoint.
+ */
+class EndpointInUseError extends Error {
+    constructor() {
+        super("This device's push subscription is registered elsewhere.");
+        this.name = "EndpointInUseError";
+    }
+}
+
+async function relayErrorCode(response: Response): Promise<string | null> {
+    try {
+        const body: unknown = await response.json();
+        if (body && typeof body === "object" && typeof (body as {error?: unknown}).error === "string") {
+            return (body as {error: string}).error;
+        }
+    } catch {
+        // Not JSON: fall back to the status code.
+    }
+    return null;
+}
+
+function relayHttpError(status: number, code: string | null = null): Error {
+    if (code === "endpoint-not-allowed") {
+        return new Error("This browser's push service is not supported by the relay.");
+    }
     if (status === 401 || status === 403) {
         return new Error("The relay rejected this device's credentials.");
     }
@@ -408,7 +435,11 @@ async function createRelaySubscription(body: SyncBody): Promise<RelayCredentials
         body: JSON.stringify(body),
         signal: timeoutSignal(),
     });
-    if (!response.ok) throw relayHttpError(response.status);
+    if (!response.ok) {
+        const code = await relayErrorCode(response);
+        if (response.status === 409 && code === "endpoint-in-use") throw new EndpointInUseError();
+        throw relayHttpError(response.status, code);
+    }
 
     const parsed: unknown = await response.json();
     if (!parsed || typeof parsed !== "object") {
@@ -546,8 +577,8 @@ async function doSync(): Promise<void> {
             setStatus({syncing: false});
             return;
         }
-        const subscription = await ensurePushSubscription(config.vapidPublicKey);
-        const body = await buildSyncBody(settings, config, subscription);
+        let subscription = await ensurePushSubscription(config.vapidPublicKey);
+        let body = await buildSyncBody(settings, config, subscription);
         let credentials = await getRelayCredentials();
 
         // The browser rotated the push endpoint: retire the old relay row so it
@@ -557,11 +588,24 @@ async function doSync(): Promise<void> {
             credentials = null;
         }
 
+        const create = async () => {
+            try {
+                await createRelaySubscription(body);
+            } catch (error) {
+                if (!(error instanceof EndpointInUseError)) throw error;
+                // Replace the browser subscription (new endpoint + keys) and retry once.
+                await subscription.unsubscribe().catch(() => false);
+                subscription = await ensurePushSubscription(config.vapidPublicKey as string);
+                body = await buildSyncBody(settings, config, subscription);
+                await createRelaySubscription(body);
+            }
+        };
+
         if (!credentials) {
-            await createRelaySubscription(body);
+            await create();
         } else {
             const result = await putRelaySubscription(credentials, body);
-            if (result === "recreate") await createRelaySubscription(body);
+            if (result === "recreate") await create();
         }
 
         try {
