@@ -289,11 +289,11 @@ async function main() {
         !longSite.success && longSite.error.issues.some((i) => i.path[0] === "injectionSite")
     );
 
-    // =========================================================== v3 → v10 migration
+    // =========================================================== v3 → v11 migration
     await ensureDatabase();
     check(
-        "fresh database stamps the current schema v10",
-        LATEST_SCHEMA_VERSION === 10 && (await ensureDatabase()).to === 10
+        "fresh database stamps the current schema v11",
+        LATEST_SCHEMA_VERSION === 11 && (await ensureDatabase()).to === 11
     );
 
     // Simulate a v3-era database: meta says 3, with a pre-v4 dose log
@@ -313,8 +313,8 @@ async function main() {
 
     const migrated = await runMigrations();
     check(
-        "runMigrations reports v3 → v10 (applies v4 … v10)",
-        migrated.from === 3 && migrated.to === 10 && migrated.applied.join() === "4,5,6,7,8,9,10",
+        "runMigrations reports v3 → v11 (applies v4 … v11)",
+        migrated.from === 3 && migrated.to === 11 && migrated.applied.join() === "4,5,6,7,8,9,10,11",
         `got ${migrated.from} → ${migrated.to} (${migrated.applied.join()})`
     );
     const survived = (await db.doseLogs.get("v3-log"))!;

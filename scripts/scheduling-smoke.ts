@@ -68,7 +68,9 @@ import {
     OVERDUE_GRACE_MINUTES,
     rangeAgenda,
     scheduleCadenceLabel,
+    scheduleChangeEffectiveDate,
     scheduleFiresOnDay,
+    isSchedulePausedOn,
 } from "../lib/scheduling/occurrences";
 import {
     canonicalScheduleInput,
@@ -89,6 +91,8 @@ import {
     listSchedules,
     logDose,
     logDoses,
+    nextPauses,
+    nextRevisions,
     setScheduleActive,
     updateSchedule,
 } from "../lib/scheduling/service";
@@ -1027,7 +1031,7 @@ async function main() {
         !doseLogInputSchema.safeParse({medicationId: med, doseAmount: 1, unit: "mcg", notes: "x".repeat(2001)}).success
     );
 
-    // =========================================================== v2 → v10 migration
+    // =========================================================== v2 → v11 migration
     await ensureDatabase();
 
     // Simulate a v2-era database: meta says 2, with legacy weekly rows
@@ -1065,8 +1069,8 @@ async function main() {
 
     const migrated = await runMigrations();
     check(
-        "runMigrations reports v2 → v10 (applies v3 … v10)",
-        migrated.from === 2 && migrated.to === 10 && migrated.applied.join() === "3,4,5,6,7,8,9,10",
+        "runMigrations reports v2 → v11 (applies v3 … v11)",
+        migrated.from === 2 && migrated.to === 11 && migrated.applied.join() === "3,4,5,6,7,8,9,10,11",
         `got ${migrated.from} → ${migrated.to} (${migrated.applied.join()})`
     );
 
@@ -1304,9 +1308,16 @@ async function main() {
     const paused = await setScheduleActive(weeklySched.id, false);
     check("setScheduleActive pauses the schedule", paused.active === false);
     const pausedStored = (await db.schedules.get(weeklySched.id))!;
+    const tomorrow = addDays(startOfLocalDay(new Date()), 1);
     check(
-        "a paused schedule produces no occurrences",
-        expandSchedule(pausedStored, jan15, addDays(jan15, 7)).length === 0
+        "a paused schedule produces no future occurrences",
+        expandSchedule(pausedStored, tomorrow, addDays(tomorrow, 7)).length === 0
+    );
+    check(
+        "a paused schedule keeps its past occurrences",
+        expandSchedule(pausedStored, jan15, addDays(jan15, 7)).length > 0 &&
+        expandSchedule(pausedStored, jan15, addDays(jan15, 7)).length ===
+        expandSchedule({...pausedStored, active: true, pauses: undefined}, jan15, addDays(jan15, 7)).length
     );
     await setScheduleActive(weeklySched.id, true);
 
@@ -1392,6 +1403,269 @@ async function main() {
         "occurrences of a deleted schedule no longer fire",
         expandSchedules(remainingSchedules, jan15, jan15).every((o) => o.scheduleId !== weeklySched.id)
     );
+
+    // ============================================ history-preserving pause/edit
+    // Pausing or editing a schedule applies from the next dose that has not
+    // happened yet; earlier occurrences keep their original definition.
+    {
+        const base: Schedule = {
+            id: "hist",
+            medicationId: "med-hist",
+            doseAmount: 250,
+            unit: "mcg",
+            frequencyType: "daily",
+            timeOfDay: "08:00",
+            startDate: "2026-01-01",
+            active: true,
+        };
+        const at = (day: number, hour = 0, minute = 0) => d(2026, 1, day, hour, minute);
+
+        check(
+            "change after today's dose time applies from tomorrow",
+            scheduleChangeEffectiveDate(base, [], at(15, 10)) === "2026-01-16"
+        );
+        check(
+            "change before today's dose time applies from today",
+            scheduleChangeEffectiveDate(base, [], at(15, 7)) === "2026-01-15"
+        );
+        const earlyLog: DoseLog = {
+            id: "early",
+            medicationId: base.medicationId,
+            scheduleId: base.id,
+            doseAmount: 250,
+            unit: "mcg",
+            timestamp: at(15, 6).toISOString(),
+            scheduledFor: at(15, 8).toISOString(),
+        };
+        check(
+            "change after today's dose was logged early applies from tomorrow",
+            scheduleChangeEffectiveDate(base, [earlyLog], at(15, 7)) === "2026-01-16"
+        );
+        check(
+            "a day the schedule does not fire takes the change today",
+            scheduleChangeEffectiveDate(
+                {...base, frequencyType: "custom_interval", intervalDays: 5},
+                [],
+                at(15, 10)
+            ) === "2026-01-15"
+        );
+
+        // Pause from the 16th: the 15th and earlier still fire.
+        const paused: Schedule = {...base, active: false, pauses: nextPauses(base, false, "2026-01-16")};
+        check(
+            "pausing records an open interval",
+            JSON.stringify(paused.pauses) === JSON.stringify([{from: "2026-01-16"}])
+        );
+        check(
+            "a paused schedule still fires before the pause",
+            scheduleFiresOnDay(paused, at(15)) && scheduleFiresOnDay(paused, at(2))
+        );
+        check(
+            "a paused schedule does not fire from the pause on",
+            !scheduleFiresOnDay(paused, at(16)) && !scheduleFiresOnDay(paused, at(28))
+        );
+        check(
+            "nextOccurrence of a schedule paused from today is null",
+            nextOccurrence(paused, at(16, 7)) === null
+        );
+        check(
+            "nextOccurrence still returns today's dose when the pause starts tomorrow",
+            nextOccurrence(paused, at(15, 7))?.getTime() === at(15, 8).getTime()
+        );
+
+        // Resume on the 20th: the pause becomes a closed gap.
+        const resumed: Schedule = {...paused, active: true, pauses: nextPauses(paused, true, "2026-01-20")};
+        check(
+            "resuming closes the open interval",
+            JSON.stringify(resumed.pauses) === JSON.stringify([{from: "2026-01-16", until: "2026-01-20"}])
+        );
+        check(
+            "a resumed schedule skips only the paused gap",
+            scheduleFiresOnDay(resumed, at(15)) &&
+            !scheduleFiresOnDay(resumed, at(16)) &&
+            !scheduleFiresOnDay(resumed, at(19)) &&
+            scheduleFiresOnDay(resumed, at(20)) &&
+            !isSchedulePausedOn(resumed, at(25))
+        );
+        check(
+            "the paused gap shows no occurrences in a range",
+            expandSchedule(resumed, at(14), at(21)).map((o) => o.dateIso).join() ===
+            "2026-01-14,2026-01-15,2026-01-20,2026-01-21"
+        );
+        check(
+            "resuming before the pause took effect removes it",
+            nextPauses(paused, true, "2026-01-16") === undefined
+        );
+        check(
+            "a pre-v11 paused schedule (no interval) still never fires",
+            expandSchedule({...base, active: false}, at(1), at(31)).length === 0 &&
+            nextOccurrence({...base, active: false}, at(15)) === null
+        );
+
+        // Edit time + dose from the 16th: the 14th/15th keep 08:00 / 250 mcg.
+        const edited: Schedule = {
+            ...base,
+            timeOfDay: "20:00",
+            doseAmount: 500,
+            revisions: nextRevisions(base, {...base, timeOfDay: "20:00", doseAmount: 500}, "2026-01-16"),
+        };
+        const editedRange = expandSchedule(edited, at(14), at(17));
+        check(
+            "editing keeps the old time and dose for past days",
+            editedRange
+                .map((o) => `${o.dateIso} ${o.timeOfDay} ${o.doseAmount}`)
+                .join() ===
+            "2026-01-14 08:00 250,2026-01-15 08:00 250,2026-01-16 20:00 500,2026-01-17 20:00 500",
+            editedRange.map((o) => `${o.dateIso} ${o.timeOfDay} ${o.doseAmount}`).join()
+        );
+        const pastLog: DoseLog = {
+            ...earlyLog,
+            id: "past",
+            timestamp: at(14, 8).toISOString(),
+            scheduledFor: at(14, 8).toISOString(),
+        };
+        const fourteenth = editedRange[0];
+        check(
+            "a log pinned before the edit still matches its occurrence exactly",
+            fourteenth !== undefined && fourteenth.scheduledFor === pastLog.scheduledFor &&
+            occurrenceStatus(fourteenth, [pastLog], at(20)) === "done"
+        );
+        check(
+            "unlogged past days stay missed under the old definition",
+            occurrenceStatus(editedRange[1], [pastLog], at(20)) === "overdue"
+        );
+
+        // Cadence change: daily → every 3 days (anchored on the start date).
+        const everyThird: Schedule = {
+            ...base,
+            frequencyType: "custom_interval",
+            intervalDays: 3,
+            revisions: nextRevisions(
+                base,
+                {...base, frequencyType: "custom_interval", intervalDays: 3},
+                "2026-01-16"
+            ),
+        };
+        check(
+            "a cadence change leaves past days on the old cadence",
+            expandSchedule(everyThird, at(13), at(22)).map((o) => o.dateIso.slice(-2)).join() ===
+            "13,14,15,16,19,22"
+        );
+
+        // A second edit that takes effect the same day replaces the not-yet-used definition.
+        const editedTwice = nextRevisions(edited, {...edited, doseAmount: 750}, "2026-01-16");
+        check(
+            "a second edit effective the same day adds no revision",
+            editedTwice?.length === 1 && editedTwice[0].doseAmount === 250
+        );
+        check(
+            "an unchanged definition adds no revision",
+            nextRevisions(base, {...base}, "2026-01-16") === undefined
+        );
+        check(
+            "editing a schedule that has not started adds no revision",
+            nextRevisions(
+                {...base, startDate: "2026-02-01"},
+                {...base, startDate: "2026-02-01", doseAmount: 500},
+                "2026-01-16"
+            ) === undefined
+        );
+    }
+
+    // Service level: the real clock decides the effective day.
+    {
+        await Promise.all([db.schedules.clear(), db.doseLogs.clear()]);
+        const today = startOfLocalDay(new Date());
+        const startIso = dateOnlyIso(addDays(today, -30));
+        const svc = await createSchedule({
+            ...dailyInput,
+            // 00:00 has always passed today, so every change applies from tomorrow.
+            timeOfDay: "00:00",
+            startDate: startIso,
+        });
+        const updated = await updateSchedule(svc.id, {
+            ...dailyInput,
+            timeOfDay: "21:00",
+            doseAmount: dailyInput.doseAmount * 2,
+            startDate: startIso,
+        });
+        const yesterday = expandSchedule(updated, addDays(today, -1), addDays(today, -1))[0];
+        const later = expandSchedule(updated, addDays(today, 1), addDays(today, 1))[0];
+        check(
+            "updateSchedule keeps yesterday's time and dose",
+            yesterday?.timeOfDay === "00:00" && yesterday.doseAmount === dailyInput.doseAmount
+        );
+        check(
+            "updateSchedule applies the new time and dose from tomorrow",
+            later?.timeOfDay === "21:00" && later.doseAmount === dailyInput.doseAmount * 2
+        );
+
+        const pausedSvc = await setScheduleActive(svc.id, false);
+        check(
+            "setScheduleActive keeps past days and pauses from tomorrow",
+            expandSchedule(pausedSvc, addDays(today, -3), addDays(today, -1)).length === 3 &&
+            expandSchedule(pausedSvc, addDays(today, 1), addDays(today, 5)).length === 0
+        );
+        const resumedSvc = await setScheduleActive(svc.id, true);
+        check(
+            "pausing and resuming before the pause took effect leaves no gap",
+            resumedSvc.active && resumedSvc.pauses === undefined
+        );
+
+        // =================================================== duplicate dose logs
+        const [occurrence] = expandSchedule(resumedSvc, addDays(today, -1), addDays(today, -1));
+        const input = {
+            medicationId: dailyInput.medicationId,
+            scheduleId: svc.id,
+            doseAmount: occurrence.doseAmount,
+            unit: occurrence.unit,
+            scheduledFor: occurrence.scheduledFor,
+        };
+        const first = await logDose(input);
+        const second = await logDose(input);
+        check(
+            "logging the same occurrence twice keeps one log",
+            first.id === second.id &&
+            (await db.doseLogs.where("scheduleId").equals(svc.id).count()) === 1
+        );
+
+        const [dayBefore] = expandSchedule(resumedSvc, addDays(today, -2), addDays(today, -2));
+        const racing = await Promise.all([
+            logDose({...input, scheduledFor: dayBefore.scheduledFor}),
+            logDose({...input, scheduledFor: dayBefore.scheduledFor}),
+        ]);
+        check(
+            "two simultaneous logs of one occurrence (e.g. two tabs) keep one",
+            racing[0].id === racing[1].id &&
+            (await db.doseLogs.where("scheduleId").equals(svc.id).count()) === 2
+        );
+
+        // Same day but a different pinned instant (the time of day was edited): still the same dose.
+        const shifted = new Date(occurrence.scheduledAt.getTime() + 60 * 60_000).toISOString();
+        const sameDay = await logDose({...input, scheduledFor: shifted});
+        check("a same-day log of the same schedule is treated as a duplicate", sameDay.id === first.id);
+
+        const [threeAgo] = expandSchedule(resumedSvc, addDays(today, -3), addDays(today, -3));
+        const batch = await logDoses([
+            {...input, scheduledFor: occurrence.scheduledFor},
+            {...input, scheduledFor: threeAgo.scheduledFor},
+            {...input, scheduledFor: threeAgo.scheduledFor},
+        ]);
+        check(
+            "logDoses skips already-logged and repeated occurrences",
+            batch.length === 3 &&
+            batch[0].id === first.id &&
+            batch[1].id === batch[2].id &&
+            (await db.doseLogs.where("scheduleId").equals(svc.id).count()) === 3
+        );
+
+        const adHocA = await logDose({...input, scheduledFor: undefined});
+        const adHocB = await logDose({...input, scheduledFor: undefined});
+        check(
+            "ad-hoc doses (no occurrence pin) are never merged",
+            adHocA.id !== adHocB.id
+        );
+    }
 
     // ---------------------------------------------------------------- summary
     if (failed) {

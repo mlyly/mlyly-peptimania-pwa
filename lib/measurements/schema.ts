@@ -7,7 +7,7 @@
  * dialogs where numbers arrive as raw strings; `to*Input` conversions bridge
  * validated form values into the canonical inputs.
  */
-import {z} from "zod";
+import {z} from "@/lib/zod";
 
 import type {MeasurementLog, MeasurementType, MeasurementValueKind} from "@/lib/db/types";
 import {DATETIME_LOCAL_PATTERN, datetimeLocalToIso, isoToDatetimeLocal} from "@/lib/scheduling/dates";

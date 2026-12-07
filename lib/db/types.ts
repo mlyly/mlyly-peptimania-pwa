@@ -121,6 +121,46 @@ export interface Schedule {
     /** First day the schedule is due, local calendar date "YYYY-MM-DD". */
     startDate: string;
     active: boolean;
+    /**
+     * v11: pause intervals. A schedule does not fire on a day with
+     * `from <= day < until` (`until` absent = still paused). Pausing only
+     * affects days from the next dose that has not happened yet, so past
+     * occurrences stay in the history. A pre-v11 paused schedule
+     * (`active: false` without an open interval) is paused on every day.
+     */
+    pauses?: SchedulePause[];
+    /**
+     * v11: earlier definitions of this schedule. Editing the dose, cadence,
+     * time or start date keeps the old definition for days before `until`,
+     * so past occurrences (and what was missed) are not rewritten.
+     */
+    revisions?: ScheduleRevision[];
+}
+
+/** Local calendar dates "YYYY-MM-DD"; `until` is exclusive. */
+export interface SchedulePause {
+    from: string;
+    until?: string;
+}
+
+/** The fields that define what a schedule doses and when. */
+export type ScheduleDefinition = Pick<
+    Schedule,
+    | "medicationId"
+    | "doseAmount"
+    | "unit"
+    | "frequencyType"
+    | "weekdays"
+    | "intervalDays"
+    | "daysOn"
+    | "daysOff"
+    | "timeOfDay"
+    | "startDate"
+>;
+
+/** A superseded definition, in force on days before `until` (exclusive, "YYYY-MM-DD"). */
+export interface ScheduleRevision extends ScheduleDefinition {
+    until: string;
 }
 
 export interface DoseLog {

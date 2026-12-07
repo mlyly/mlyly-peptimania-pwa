@@ -1,6 +1,68 @@
 import type {NextConfig} from "next";
 
+const isDev = process.env.NODE_ENV === "development";
+
+/** Origin of a separately hosted notification relay, if one is configured. */
+function relayOrigin(): string | null {
+    const raw = process.env.NEXT_PUBLIC_NOTIFICATION_RELAY_URL?.trim();
+    if (!raw) return null;
+    try {
+        return new URL(raw).origin;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Content-Security-Policy for a statically prerendered, offline-first app.
+ *
+ * Nonces would force dynamic rendering (no prerendered HTML for the service
+ * worker to precache), so this follows the Next.js "without nonces" recipe:
+ * inline scripts stay allowed (Next's hydration payload and the theme
+ * bootstrap in `app/layout.tsx`). The policy still matters for health data
+ * held in IndexedDB: `connect-src` limits where an injected script could send
+ * it (this origin, plus the relay when it is hosted elsewhere), and no
+ * third-party script, frame, plugin or `<base>` hijack can load.
+ */
+function contentSecurityPolicy(): string {
+    const connect = ["'self'", relayOrigin(), isDev ? "ws:" : null].filter(Boolean).join(" ");
+    return [
+        "default-src 'self'",
+        // React needs eval only in development (debug stack reconstruction).
+        `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+        // Radix and Recharts set inline styles.
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "font-src 'self' data:",
+        `connect-src ${connect}`,
+        "worker-src 'self'",
+        "manifest-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ].join("; ");
+}
+
+const securityHeaders = [
+    {key: "Content-Security-Policy", value: contentSecurityPolicy()},
+    {key: "X-Content-Type-Options", value: "nosniff"},
+    {key: "X-Frame-Options", value: "DENY"},
+    // Outbound links (e.g. COA documents) never learn which page they came from.
+    {key: "Referrer-Policy", value: "no-referrer"},
+    {
+        key: "Permissions-Policy",
+        value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    },
+    {key: "Cross-Origin-Opener-Policy", value: "same-origin"},
+];
+
 const nextConfig: NextConfig = {
+    // Applied to every route, including the precached pages, `/sw.js` and the
+    // relay API. HSTS is left to the TLS-terminating proxy.
+    async headers() {
+        return [{source: "/:path*", headers: securityHeaders}];
+    },
     // Stamps the footer's "Last updated" date/time (see lib/app-info.ts).
     env: {
         APP_BUILD_TIME: new Date().toISOString(),

@@ -12,7 +12,7 @@
  * vendor, COA links and notes. Totals are never typed in directly — the
  * derived helpers sum the lots when the UI needs a stock figure.
  */
-import {z} from "zod";
+import {z} from "@/lib/zod";
 
 import type {DoseUnit, InventoryLot, Medication} from "@/lib/db/types";
 import {decimalInputMessage, parseDecimalInput} from "@/lib/units";

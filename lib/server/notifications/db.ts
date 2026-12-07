@@ -525,7 +525,30 @@ export function claimDueReminders(
     }
 }
 
-export function markReminderSent(id: string, now: Date = new Date()): void {
+/**
+ * Re-arms a reminder whose due time moved while it was being sent (a snooze
+ * synced mid-delivery): the push that just finished was for the old instant,
+ * so the new one must still be delivered. Returns true when it re-armed.
+ */
+function rearmIfMoved(id: string, claimedDueAt: string | undefined): boolean {
+    if (claimedDueAt === undefined) return false;
+    const result = openDatabase()
+        .prepare(
+            `UPDATE reminders
+             SET status = 'pending', sent_at = NULL, claimed_at = NULL, attempts = 0,
+                 last_error = NULL, retry_at = NULL
+             WHERE id = ? AND due_at <> ?`
+        )
+        .run(id, claimedDueAt);
+    return Number(result.changes) > 0;
+}
+
+/**
+ * Marks a delivered reminder sent. Pass the `dueAt` it was claimed with: if a
+ * sync moved it meanwhile, the row is re-armed for the new instant instead.
+ */
+export function markReminderSent(id: string, now: Date = new Date(), claimedDueAt?: string): void {
+    if (rearmIfMoved(id, claimedDueAt)) return;
     openDatabase()
         .prepare(
             `UPDATE reminders
@@ -535,7 +558,13 @@ export function markReminderSent(id: string, now: Date = new Date()): void {
         .run(now.toISOString(), id);
 }
 
-export function markReminderRetry(id: string, errorCode: string, retryAt: Date): void {
+export function markReminderRetry(
+    id: string,
+    errorCode: string,
+    retryAt: Date,
+    claimedDueAt?: string
+): void {
+    if (rearmIfMoved(id, claimedDueAt)) return;
     const database = openDatabase();
     const row = database.prepare("SELECT attempts FROM reminders WHERE id = ?").get(id);
     const attempts = row ? number(row, "attempts") : MAX_ATTEMPTS;
@@ -561,7 +590,8 @@ export function markReminderRetry(id: string, errorCode: string, retryAt: Date):
 }
 
 /** Permanent failure (e.g. a rejected payload): no further retries. */
-export function markReminderFailed(id: string, errorCode: string): void {
+export function markReminderFailed(id: string, errorCode: string, claimedDueAt?: string): void {
+    if (rearmIfMoved(id, claimedDueAt)) return;
     openDatabase()
         .prepare(
             `UPDATE reminders
@@ -586,7 +616,7 @@ export function revokeReminderSubscription(subscriptionId: string): void {
     revokeSubscription(subscriptionId);
 }
 
-/** Deletes expired/sent rows and tombstones. Safe to call on every tick. */
+/** Deletes expired/sent rows, tombstones and long-unseen subscriptions. Safe to call on every tick. */
 export function pruneNotificationData(now: Date = new Date()): {
     reminders: number;
     subscriptions: number;
@@ -608,11 +638,17 @@ export function pruneNotificationData(now: Date = new Date()): {
                 OR (status = 'failed' AND due_at < ?)`
         )
         .run(nowIso, sentCutoff, failedCutoff);
+    // Revoked tombstones, and devices that have not synced for the whole
+    // retention window (uninstalled, wiped offline, or simply unused: their
+    // reminder horizon ran out long ago). Their reminders cascade. A device
+    // that comes back gets a 404 on its next sync and registers again.
     const subscriptions = database
         .prepare(
-            "DELETE FROM push_subscriptions WHERE revoked_at IS NOT NULL AND revoked_at < ?"
+            `DELETE FROM push_subscriptions
+             WHERE (revoked_at IS NOT NULL AND revoked_at < ?)
+                OR (revoked_at IS NULL AND last_seen_at < ?)`
         )
-        .run(subscriptionCutoff);
+        .run(subscriptionCutoff, subscriptionCutoff);
 
     return {
         reminders: Number(reminders.changes),

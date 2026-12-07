@@ -5,7 +5,7 @@
  * Pure functions (no DB access) so the UI and smoke tests can reason about
  * scheduling deterministically. All day math is local-time (see `dates.ts`).
  */
-import type {DoseLog, Schedule} from "@/lib/db/types";
+import type {DoseLog, Schedule, ScheduleDefinition} from "@/lib/db/types";
 
 import {
     addDays,
@@ -62,8 +62,77 @@ export const MAX_EXPANSION_DAYS = 400;
 const MAX_NEXT_LOOKAHEAD_DAYS = 731;
 
 /**
- * True when the schedule fires on the given calendar day. An inactive
- * (paused) schedule never fires.
+ * True when the schedule is paused on the given calendar day: inside one of
+ * its pause intervals, or — for a pre-v11 paused schedule that has no
+ * recorded interval — on every day.
+ */
+export function isSchedulePausedOn(schedule: Schedule, day: Date): boolean {
+    const iso = dateOnlyIso(day);
+    const pauses = schedule.pauses ?? [];
+    for (const pause of pauses) {
+        if (pause.from <= iso && (pause.until === undefined || iso < pause.until)) return true;
+    }
+    return !schedule.active && !pauses.some((pause) => pause.until === undefined);
+}
+
+/** True for a paused schedule that has no pause interval (paused before v11): it never fires. */
+function isLegacyPaused(schedule: Schedule): boolean {
+    return !schedule.active && !(schedule.pauses ?? []).some((pause) => pause.until === undefined);
+}
+
+/**
+ * The definition (dose, cadence, time, start date) in force on a day: the
+ * earliest revision whose `until` is after the day, otherwise the schedule's
+ * current fields.
+ */
+export function scheduleDefinitionOn(schedule: Schedule, day: Date): ScheduleDefinition {
+    const revisions = schedule.revisions;
+    if (!revisions || revisions.length === 0) return schedule;
+    const iso = dateOnlyIso(day);
+    let best: ScheduleDefinition & { until: string } | null = null;
+    for (const revision of revisions) {
+        if (iso < revision.until && (best === null || revision.until < best.until)) {
+            best = revision;
+        }
+    }
+    return best ?? schedule;
+}
+
+/** Cadence rule of one definition, ignoring pauses. */
+function definitionFiresOnDay(definition: ScheduleDefinition, day: Date): boolean {
+    const start = localDateFromIso(definition.startDate);
+    if (!start) return false;
+    const offset = diffDays(start, day);
+    if (offset < 0) return false;
+
+    switch (definition.frequencyType) {
+        case "daily":
+            return true;
+        case "weekly": {
+            const weekdays =
+                definition.weekdays && definition.weekdays.length > 0
+                    ? definition.weekdays
+                    : [weekdayOf(start)];
+            return weekdays.includes(weekdayOf(day));
+        }
+        case "custom_interval": {
+            const interval = definition.intervalDays;
+            if (!interval || interval < 1) return false;
+            return offset % interval === 0;
+        }
+        case "cycle": {
+            const daysOn = definition.daysOn;
+            const daysOff = definition.daysOff;
+            if (!daysOn || daysOn < 1 || !daysOff || daysOff < 1) return false;
+            return offset % (daysOn + daysOff) < daysOn;
+        }
+    }
+}
+
+/**
+ * True when the schedule fires on the given calendar day, using the
+ * definition in force on that day (see `scheduleDefinitionOn`). A schedule
+ * never fires on a paused day (see `isSchedulePausedOn`).
  *
  *  - `daily`: every day from `startDate` onward.
  *  - `weekly`: days whose weekday is in `weekdays` (pre-v3 rows fall back to
@@ -74,34 +143,8 @@ const MAX_NEXT_LOOKAHEAD_DAYS = 731;
  *    days, repeating from `startDate`.
  */
 export function scheduleFiresOnDay(schedule: Schedule, day: Date): boolean {
-    if (!schedule.active) return false;
-    const start = localDateFromIso(schedule.startDate);
-    if (!start) return false;
-    const offset = diffDays(start, day);
-    if (offset < 0) return false;
-
-    switch (schedule.frequencyType) {
-        case "daily":
-            return true;
-        case "weekly": {
-            const weekdays =
-                schedule.weekdays && schedule.weekdays.length > 0
-                    ? schedule.weekdays
-                    : [weekdayOf(start)];
-            return weekdays.includes(weekdayOf(day));
-        }
-        case "custom_interval": {
-            const interval = schedule.intervalDays;
-            if (!interval || interval < 1) return false;
-            return offset % interval === 0;
-        }
-        case "cycle": {
-            const daysOn = schedule.daysOn;
-            const daysOff = schedule.daysOff;
-            if (!daysOn || daysOn < 1 || !daysOff || daysOff < 1) return false;
-            return offset % (daysOn + daysOff) < daysOn;
-        }
-    }
+    if (isSchedulePausedOn(schedule, day)) return false;
+    return definitionFiresOnDay(scheduleDefinitionOn(schedule, day), day);
 }
 
 /**
@@ -114,9 +157,7 @@ export function expandSchedule(
     from: Date,
     to: Date
 ): Occurrence[] {
-    if (!schedule.active) return [];
-    const startDay = localDateFromIso(schedule.startDate);
-    if (!startDay) return [];
+    if (isLegacyPaused(schedule)) return [];
     const range = daysBetween(from, to);
     if (range.length > MAX_EXPANSION_DAYS) {
         throw new Error(
@@ -127,17 +168,18 @@ export function expandSchedule(
     const occurrences: Occurrence[] = [];
     for (const day of range) {
         if (!scheduleFiresOnDay(schedule, day)) continue;
-        const scheduledAt = atTimeOfDay(day, schedule.timeOfDay);
+        const definition = scheduleDefinitionOn(schedule, day);
+        const scheduledAt = atTimeOfDay(day, definition.timeOfDay);
         if (!scheduledAt) continue;
         occurrences.push({
             key: `${schedule.id}@${dateOnlyIso(day)}`,
             scheduleId: schedule.id,
-            medicationId: schedule.medicationId,
-            doseAmount: schedule.doseAmount,
-            unit: schedule.unit,
+            medicationId: definition.medicationId,
+            doseAmount: definition.doseAmount,
+            unit: definition.unit,
             date: day,
             dateIso: dateOnlyIso(day),
-            timeOfDay: schedule.timeOfDay,
+            timeOfDay: definition.timeOfDay,
             scheduledAt,
             scheduledFor: scheduledAt.toISOString(),
         });
@@ -331,16 +373,47 @@ export function completionSummary(
  * inactive.
  */
 export function nextOccurrence(schedule: Schedule, from: Date = new Date()): Date | null {
-    if (!schedule.active) return null;
+    if (isLegacyPaused(schedule)) return null;
+    // Paused for good from (or before) today: nothing is coming.
+    const fromIso = dateOnlyIso(from);
+    if ((schedule.pauses ?? []).some((pause) => pause.until === undefined && pause.from <= fromIso)) {
+        return null;
+    }
     for (let offset = 0; offset <= MAX_NEXT_LOOKAHEAD_DAYS; offset += 1) {
         const day = addDays(from, offset);
         if (!scheduleFiresOnDay(schedule, day)) continue;
-        const at = atTimeOfDay(day, schedule.timeOfDay);
+        const at = atTimeOfDay(day, scheduleDefinitionOn(schedule, day).timeOfDay);
         if (!at) continue;
         if (offset === 0 && at.getTime() < from.getTime()) continue;
         return at;
     }
     return null;
+}
+
+/**
+ * First local day ("YYYY-MM-DD") a pause, resume or edit of the schedule
+ * should apply to: today, unless today's dose (under the definition in force
+ * today, ignoring pauses) is already logged or its time has passed — that
+ * occurrence is history, so the change starts tomorrow.
+ */
+export function scheduleChangeEffectiveDate(
+    schedule: Schedule,
+    doseLogs: readonly DoseLog[],
+    now: Date = new Date()
+): string {
+    const today = startOfLocalDay(now);
+    const todayIso = dateOnlyIso(today);
+    const definition = scheduleDefinitionOn(schedule, today);
+    if (definitionFiresOnDay(definition, today)) {
+        const at = atTimeOfDay(today, definition.timeOfDay);
+        const loggedToday = doseLogs.some(
+            (log) => log.scheduleId === schedule.id && doseLogOccurrenceDayIso(log) === todayIso
+        );
+        if (loggedToday || (at !== null && at.getTime() <= now.getTime())) {
+            return dateOnlyIso(addDays(today, 1));
+        }
+    }
+    return todayIso;
 }
 
 /**

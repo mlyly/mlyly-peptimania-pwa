@@ -227,15 +227,16 @@ export function collectDoseEvents(
     }
 
     // ------------------------------------------------------------- schedules
-    const activeSchedules = schedules.filter((schedule) => schedule.active);
+    // Every schedule is expanded: pauses are handled per day by the occurrence
+    // engine, so a paused schedule still contributes its pre-pause doses.
     if (
-        activeSchedules.length > 0 &&
+        schedules.length > 0 &&
         profiles.size > 0 &&
         (includePastScheduledDoses || includeFutureScheduledDoses)
     ) {
         if (widestScheduleLookbackMs > 0 && start - widestScheduleLookbackMs <= end) {
             const occurrences = expandSchedulesChunked(
-                activeSchedules,
+                schedules,
                 start - widestScheduleLookbackMs,
                 end
             );

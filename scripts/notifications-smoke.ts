@@ -28,7 +28,9 @@ import {
     closeNotificationDatabase,
     markReminderFailed,
     markReminderRetry,
+    getSubscription,
     markReminderSent,
+    pruneNotificationData,
     replaceReminders,
     upsertSubscription,
 } from "../lib/server/notifications/db";
@@ -464,6 +466,75 @@ async function main(): Promise<void> {
     deleteSubscription(hanging.subscriptionId);
     for (const socket of sockets) socket.destroy();
     await new Promise<void>((resolve) => hangServer.close(() => resolve()));
+
+    // ------------------------------------------------------------------
+    // Snooze synced while the reminder is mid-delivery: the push that just
+    // went out was for the old instant, so the new one must still fire.
+    const racing = createSubscription({
+        subscription: newSubscription("https://fcm.googleapis.com/fcm/send/smoke-race"),
+        client,
+        preferences,
+        consent,
+        reminders: [
+            {occurrenceKey: "race-sent@2026-12-07", dueAt: iso(now - MINUTE)},
+            {occurrenceKey: "race-retry@2026-12-07", dueAt: iso(now - MINUTE)},
+            {occurrenceKey: "race-plain@2026-12-07", dueAt: iso(now - MINUTE)},
+        ],
+    } as never);
+    const inFlight = claimDueReminders(10, new Date(now));
+    const byKey = new Map(inFlight.map((r) => [r.occurrenceKey, r]));
+    updateSubscription(racing.subscriptionId, {
+        client,
+        preferences,
+        consent,
+        reminders: [
+            {occurrenceKey: "race-sent@2026-12-07", dueAt: iso(now + 15 * MINUTE)},
+            {occurrenceKey: "race-retry@2026-12-07", dueAt: iso(now + 15 * MINUTE)},
+            {occurrenceKey: "race-plain@2026-12-07", dueAt: iso(now - MINUTE)},
+        ],
+    } as never);
+    const sentRow = byKey.get("race-sent@2026-12-07");
+    const retryRow = byKey.get("race-retry@2026-12-07");
+    const plainRow = byKey.get("race-plain@2026-12-07");
+    if (sentRow) markReminderSent(sentRow.id, new Date(now), sentRow.dueAt);
+    if (retryRow) markReminderRetry(retryRow.id, "http-503", new Date(now + MINUTE), retryRow.dueAt);
+    if (plainRow) markReminderSent(plainRow.id, new Date(now), plainRow.dueAt);
+    check(
+        "a snooze synced mid-send is not claimable before its new time",
+        claimDueReminders(10, new Date(now + 5 * MINUTE)).length === 0
+    );
+    const afterSnooze = claimDueReminders(10, new Date(now + 16 * MINUTE))
+        .map((r) => `${r.occurrenceKey}#${r.attempts}`)
+        .sort()
+        .join();
+    check(
+        `a snooze synced mid-send still fires at the snoozed time (fresh attempts): ${afterSnooze}`,
+        afterSnooze === "race-retry@2026-12-07#1,race-sent@2026-12-07#1"
+    );
+    deleteSubscription(racing.subscriptionId);
+
+    // ------------------------------------------------------------------
+    // Retention: a subscription that stops syncing is eventually deleted
+    // with its reminders (wiped offline, uninstalled, or abandoned).
+    const idle = createSubscription({
+        subscription: newSubscription("https://fcm.googleapis.com/fcm/send/smoke-idle"),
+        client,
+        preferences,
+        consent,
+        reminders: [{occurrenceKey: "idle@2026-12-07", dueAt: iso(now + 10 * 86_400_000)}],
+    } as never);
+    pruneNotificationData(new Date(now + 30 * 86_400_000));
+    check(
+        "a recently seen subscription survives pruning",
+        getSubscription(idle.subscriptionId) !== null
+    );
+    const pruneResult = pruneNotificationData(new Date(now + 91 * 86_400_000));
+    check(
+        "a subscription unseen for the retention window is deleted",
+        getSubscription(idle.subscriptionId) === null &&
+        !authenticateAnySubscription(idle.subscriptionId, idle.token) &&
+        pruneResult.subscriptions >= 1
+    );
 
     closeNotificationDatabase();
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${dbPath}${suffix}`, {force: true});

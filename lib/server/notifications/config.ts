@@ -28,7 +28,7 @@ export interface NotificationServerConfig {
     maxReminders: number;
     /** Client sync horizon advertised through `/v1/config`. */
     horizonDays: number;
-    /** Days after which a missing subscription is deleted. */
+    /** Days after which a revoked, or not-seen-since, subscription is deleted. */
     subscriptionRetentionDays: number;
     /** Days after `sent_at` that delivered reminders are pruned. */
     sentRetentionDays: number;

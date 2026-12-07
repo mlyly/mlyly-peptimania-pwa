@@ -223,7 +223,7 @@ export async function processDueReminders(limit = 100): Promise<TickResult> {
         const sentAt = new Date();
         const response = await sendPush(reminder, buildReminderPayload(reminder));
         if (response.ok) {
-            markReminderSent(reminder.id, sentAt);
+            markReminderSent(reminder.id, sentAt, reminder.dueAt);
             result.sent += 1;
             return;
         }
@@ -238,10 +238,10 @@ export async function processDueReminders(limit = 100): Promise<TickResult> {
         if (response.reason === "retry") {
             // `attempts` already includes this claim (see claimDueReminders).
             const delay = retryDelayMs(reminder.attempts);
-            markReminderRetry(reminder.id, code, new Date(sentAt.getTime() + delay));
+            markReminderRetry(reminder.id, code, new Date(sentAt.getTime() + delay), reminder.dueAt);
             result.retried += 1;
         } else {
-            markReminderFailed(reminder.id, code);
+            markReminderFailed(reminder.id, code, reminder.dueAt);
             result.failed += 1;
         }
     };

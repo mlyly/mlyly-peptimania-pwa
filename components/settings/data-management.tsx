@@ -572,7 +572,10 @@ function DangerZoneCard() {
             // Best-effort: remove the relay subscription before the local
             // credentials are erased, so a wiped device cannot keep receiving
             // (or leave orphaned) background reminders. Offline wipes still
-            // proceed — the relay prunes unseen subscriptions later.
+            // proceed: unregistering the service worker ends the browser's
+            // push subscription (the relay revokes it on the push service's
+            // 404/410), and the relay deletes subscriptions that stop syncing
+            // after NOTIFICATIONS_SUBSCRIPTION_RETENTION_DAYS.
             await disableNotificationRelay();
             await wipeAllLocalData();
             setBusy("Local data erased. Reloading…");

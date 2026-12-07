@@ -136,6 +136,15 @@ interface Medication {
 > on each on-day. Occurrence expansion, next-dose lookup, stock-runway averages and PK chart
 > projections all derive from the same `scheduleFiresOnDay` rule.
 >
+> **v11:** pausing or editing a schedule no longer rewrites its past. Changes apply from the next
+> dose that has not happened yet (`scheduleChangeEffectiveDate`: today, or tomorrow when today's
+> dose is logged or its time has passed). Pausing records a `pauses` interval (`{from, until?}`,
+> local dates, `until` exclusive); editing the dose, cadence, time, start date or medication keeps
+> the old definition as a `revisions` entry (`{...definition, until}`) for the days it governed.
+> Occurrences keep their `${scheduleId}@${date}` keys. A pre-v11 paused schedule (`active: false`,
+> no open interval) never fires, as before. Logging a scheduled occurrence that is already logged
+> (same schedule, same local day) returns the existing log instead of adding a duplicate.
+>
 > **Injection-site capture:** checking off a peptide/injection dose opens a body-map dialog
 > (`components/dose-logs/injection-site-dialog.tsx`). The abdomen offers a 4 × 2 grid of
 > approximate areas (each side's love handle and abdomen, upper/lower), alongside upper arms,
@@ -161,6 +170,8 @@ interface Schedule {
     timeOfDay: string; // "HH:MM"
     startDate: string; // ISO Date
     active: boolean;
+  pauses?: { from: string; until?: string }[];   // v11
+  revisions?: (ScheduleDefinition & { until: string })[]; // v11
 }
 
 interface DoseLog {

@@ -9,8 +9,17 @@
  * The caller is responsible for having run `ensureDatabase()` first (mirrors
  * `lib/medications/service.ts`).
  */
-import {db, type DoseLog, type Schedule} from "@/lib/db";
+import {
+    db,
+    type DoseLog,
+    type Schedule,
+    type ScheduleDefinition,
+    type SchedulePause,
+    type ScheduleRevision,
+} from "@/lib/db";
 import {requestNotificationSync} from "@/lib/notifications/sync-events";
+
+import {doseLogOccurrenceDayIso, scheduleChangeEffectiveDate} from "./occurrences";
 
 import {
     canonicalScheduleInput,
@@ -75,15 +84,96 @@ export async function createSchedule(input: ScheduleInput): Promise<Schedule> {
     return schedule;
 }
 
+function definitionOf(schedule: ScheduleDefinition): ScheduleDefinition {
+    return {
+        medicationId: schedule.medicationId,
+        doseAmount: schedule.doseAmount,
+        unit: schedule.unit,
+        frequencyType: schedule.frequencyType,
+        weekdays: schedule.weekdays?.length ? [...schedule.weekdays] : undefined,
+        intervalDays: schedule.intervalDays,
+        daysOn: schedule.daysOn,
+        daysOff: schedule.daysOff,
+        timeOfDay: schedule.timeOfDay,
+        startDate: schedule.startDate,
+    };
+}
+
+function sameDefinition(a: ScheduleDefinition, b: ScheduleDefinition): boolean {
+    const left = definitionOf(a);
+    const right = definitionOf(b);
+    return (Object.keys(left) as (keyof ScheduleDefinition)[]).every((key) =>
+        key === "weekdays"
+            ? (left.weekdays ?? []).join(",") === (right.weekdays ?? []).join(",")
+            : left[key] === right[key]
+    );
+}
+
+/**
+ * Pause intervals after switching `existing` to `active`, effective from
+ * `effective` (see `scheduleChangeEffectiveDate`). Pausing opens an interval;
+ * resuming closes the open one, or drops it when it never took effect.
+ */
+export function nextPauses(
+    existing: Schedule,
+    active: boolean,
+    effective: string
+): SchedulePause[] | undefined {
+    const pauses = [...(existing.pauses ?? [])];
+    if (active === existing.active) return existing.pauses;
+    if (!active) {
+        pauses.push({from: effective});
+    } else {
+        const open = pauses.findIndex((pause) => pause.until === undefined);
+        if (open >= 0) {
+            const pause = pauses[open];
+            if (pause.from >= effective) pauses.splice(open, 1);
+            else pauses[open] = {...pause, until: effective};
+        }
+    }
+    return pauses.length > 0 ? pauses : undefined;
+}
+
+/**
+ * Revisions after replacing `existing`'s definition with `next`, effective
+ * from `effective`. The old definition is kept for the days it already
+ * governed, so editing never rewrites past occurrences. Nothing is recorded
+ * when the definition is unchanged, when it never applied to a day before
+ * `effective` (start date not reached, or it was itself only just set).
+ */
+export function nextRevisions(
+    existing: Schedule,
+    next: ScheduleDefinition,
+    effective: string
+): ScheduleRevision[] | undefined {
+    const revisions = existing.revisions ?? [];
+    if (sameDefinition(existing, next)) return existing.revisions;
+    const governedPastDays =
+        existing.startDate < effective &&
+        !revisions.some((revision) => revision.until >= effective);
+    if (!governedPastDays) return existing.revisions;
+    return [...revisions, {...definitionOf(existing), until: effective}];
+}
+
+async function changeEffectiveDate(schedule: Schedule): Promise<string> {
+    const logs = await db.doseLogs.where("scheduleId").equals(schedule.id).toArray();
+    return scheduleChangeEffectiveDate(schedule, logs);
+}
+
 /**
  * Full-replace (PUT) semantics, mirroring the medications service: optional
  * fields the input leaves unset are cleared, so the dialog can remove a
- * weekday set or an interval.
+ * weekday set or an interval. Changes apply from the next dose that has not
+ * happened yet; earlier days keep the previous definition (see
+ * `nextRevisions`), and pausing/resuming here records a pause interval.
  */
 export async function updateSchedule(id: string, input: ScheduleInput): Promise<Schedule> {
     const parsed = canonicalScheduleInput(scheduleInputSchema.parse(input));
     const existing = await db.schedules.get(id);
     if (!existing) throw new Error("Schedule not found — it may have been deleted.");
+    const effective = await changeEffectiveDate(existing);
+    const pauses = nextPauses(existing, parsed.active, effective);
+    const revisions = nextRevisions(existing, parsed, effective);
 
     const schedule: Schedule = {
         id,
@@ -98,17 +188,25 @@ export async function updateSchedule(id: string, input: ScheduleInput): Promise<
         timeOfDay: parsed.timeOfDay,
         startDate: parsed.startDate,
         active: parsed.active,
+        pauses,
+        revisions,
     };
     await db.schedules.put(schedule);
     requestNotificationSync();
     return schedule;
 }
 
-/** Pauses / resumes a schedule without touching its definition. */
+/**
+ * Pauses / resumes a schedule without touching its definition. The pause
+ * starts (or ends) at the next dose that has not happened yet, so the
+ * schedule's past occurrences stay in the calendar and history.
+ */
 export async function setScheduleActive(id: string, active: boolean): Promise<Schedule> {
     const existing = await db.schedules.get(id);
     if (!existing) throw new Error("Schedule not found — it may have been deleted.");
-    const updated: Schedule = {...existing, active};
+    if (existing.active === active) return existing;
+    const effective = await changeEffectiveDate(existing);
+    const updated: Schedule = {...existing, active, pauses: nextPauses(existing, active, effective)};
     await db.schedules.put(updated);
     requestNotificationSync();
     return updated;
@@ -138,24 +236,52 @@ export async function getDoseLog(id: string): Promise<DoseLog | undefined> {
 }
 
 /**
+ * The log that already completed the occurrence `input` is pinned to, if any.
+ * Mirrors `matchingDoseLog`: the same schedule on the same local day (a
+ * schedule fires at most once a day). Must run inside a `doseLogs`
+ * transaction so the check and the insert are atomic across tabs.
+ */
+async function existingOccurrenceLog(
+    input: { scheduleId?: string; scheduledFor?: string }
+): Promise<DoseLog | undefined> {
+    if (!input.scheduleId || !input.scheduledFor) return undefined;
+    const day = doseLogOccurrenceDayIso({scheduledFor: input.scheduledFor} as DoseLog);
+    if (!day) return undefined;
+    const logs = await db.doseLogs.where("scheduleId").equals(input.scheduleId).toArray();
+    return (
+        logs.find((log) => log.scheduledFor === input.scheduledFor) ??
+        logs.find((log) => doseLogOccurrenceDayIso(log) === day)
+    );
+}
+
+/**
  * Logs a dose. When `scheduledFor` is provided (checklist / calendar logging)
  * the log is pinned to that occurrence; `scheduleId` without `scheduledFor`
  * records a logged-from-a-schedule ad-hoc dose.
+ *
+ * Logging an occurrence that is already logged (a double tap, a second tab,
+ * the checklist and the notification centre at once) returns the existing
+ * log instead of recording the dose twice.
  */
 export async function logDose(input: DoseLogInput): Promise<DoseLog> {
     const parsed = doseLogInputSchema.parse(input);
-    const log: DoseLog = {
-        id: newId(),
-        medicationId: parsed.medicationId,
-        scheduleId: parsed.scheduleId,
-        doseAmount: parsed.doseAmount,
-        unit: parsed.unit,
-        timestamp: parsed.timestamp ?? nowIso(),
-        scheduledFor: parsed.scheduledFor,
-        injectionSite: parsed.injectionSite || undefined,
-        notes: parsed.notes?.trim() || undefined,
-    };
-    await db.doseLogs.add(log);
+    const log = await db.transaction("rw", db.doseLogs, async () => {
+        const existing = await existingOccurrenceLog(parsed);
+        if (existing) return existing;
+        const created: DoseLog = {
+            id: newId(),
+            medicationId: parsed.medicationId,
+            scheduleId: parsed.scheduleId,
+            doseAmount: parsed.doseAmount,
+            unit: parsed.unit,
+            timestamp: parsed.timestamp ?? nowIso(),
+            scheduledFor: parsed.scheduledFor,
+            injectionSite: parsed.injectionSite || undefined,
+            notes: parsed.notes?.trim() || undefined,
+        };
+        await db.doseLogs.add(created);
+        return created;
+    });
     requestNotificationSync();
     return log;
 }
@@ -207,6 +333,11 @@ export async function logDoses(
         const created: DoseLog[] = [];
         for (const input of inputs) {
             const parsed = doseLogInputSchema.parse(input);
+            const existing = await existingOccurrenceLog(parsed);
+            if (existing) {
+                created.push(existing);
+                continue;
+            }
             const log: DoseLog = {
                 id: newId(),
                 medicationId: parsed.medicationId,

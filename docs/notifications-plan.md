@@ -649,7 +649,7 @@ device from the last sync snapshot, then asks any open page to run a full sync).
 | `NOTIFICATIONS_SCHEDULER_INTERVAL_MS`       | `60000`                          | Tick interval (10s–1h)                           |
 | `NOTIFICATIONS_MAX_REMINDERS`               | `1000`                           | Sync cap                                         |
 | `NOTIFICATIONS_HORIZON_DAYS`                | `30`                             | Horizon advertised to clients                    |
-| `NOTIFICATIONS_SUBSCRIPTION_RETENTION_DAYS` | `90`                             | Revoked-subscription tombstone retention         |
+| `NOTIFICATIONS_SUBSCRIPTION_RETENTION_DAYS` | `90`                             | Retention of revoked and unseen subscriptions    |
 | `NOTIFICATIONS_SENT_RETENTION_DAYS`         | `7`                              | Delivered-reminder retention                     |
 | `NOTIFICATIONS_EXTRA_PUSH_HOSTS`            | —                                | Extra push-service hostnames (subdomains match)  |
 | `NOTIFICATIONS_PUSH_TIMEOUT_MS`             | `10000`                          | Per-push request timeout (hard cap: 2×)          |

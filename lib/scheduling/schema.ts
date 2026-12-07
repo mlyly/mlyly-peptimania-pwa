@@ -14,7 +14,7 @@
  * `scheduleId`/`scheduledFor` provenance is preserved by the service, never
  * by the form.
  */
-import {z} from "zod";
+import {z} from "@/lib/zod";
 
 import type {DoseLog, DoseUnit, Medication, Schedule, Weekday} from "@/lib/db/types";
 import {DOSE_UNITS} from "@/lib/medications/constants";

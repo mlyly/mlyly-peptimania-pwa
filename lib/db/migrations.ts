@@ -30,7 +30,7 @@ export interface SchemaVersion {
     stores: Record<string, string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 10;
+export const LATEST_SCHEMA_VERSION = 11;
 
 /**
  * Index declarations. Primary keys (`id`) are non-indexed UUIDs; other fields
@@ -120,6 +120,14 @@ export const SCHEMA_VERSIONS: SchemaVersion[] = [
         // optional `daysOn` / `daysOff` fields. Additive — existing schedules
         // keep their current frequency and stay valid.
         version: 10,
+        stores: {},
+    },
+    {
+        // v11 adds optional `pauses` (pause intervals) and `revisions`
+        // (superseded definitions) to schedules, so pausing or editing a
+        // schedule no longer rewrites its past occurrences. Additive and
+        // non-indexed.
+        version: 11,
         stores: {},
     },
 ];
@@ -495,6 +503,20 @@ export const MIGRATIONS: Migration[] = [
         description:
             "Scheduling: new 'cycle' frequency (X days on / Y days off) backed " +
             "by optional `daysOn` / `daysOff` schedule fields. Additive.",
+        up: () => {
+            // Additive optional fields: nothing to transform on the live database.
+        },
+        upSnapshot: () => {
+            // Additive optional fields: import payloads from older versions are
+            // accepted as-is.
+        },
+    },
+    {
+        version: 11,
+        description:
+            "Scheduling: schedules gain optional `pauses` (pause intervals) and " +
+            "`revisions` (superseded definitions) so pausing or editing keeps " +
+            "past occurrences intact. Additive — existing rows behave as before.",
         up: () => {
             // Additive optional fields: nothing to transform on the live database.
         },
