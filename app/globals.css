@@ -16,7 +16,8 @@
     --secondary: oklch(0.97 0 0);
     --secondary-foreground: oklch(0.205 0 0);
     --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
+    /* 0.53 (not 0.556) keeps small text ≥ 4.5:1 on --muted surfaces. */
+    --muted-foreground: oklch(0.53 0 0);
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);
     --destructive: oklch(0.577 0.245 27.325);
@@ -276,5 +277,18 @@ body {
         content: "";
         position: absolute;
         inset: -12px;
+    }
+}
+
+/* Respect the OS "reduce motion" setting: sheet slides, fades, spinners and
+   hover/press transitions finish instantly. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }

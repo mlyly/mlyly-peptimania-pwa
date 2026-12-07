@@ -12,14 +12,14 @@ export default function Loading() {
             aria-busy="true"
             aria-live="polite"
         >
-            <header className="flex w-full max-w-3xl flex-col gap-1.5">
+            <div className="flex w-full max-w-3xl flex-col gap-1.5">
                 <Skeleton className="h-9 w-44"/>
                 <Skeleton className="hidden h-4 w-full max-w-xl sm:block"/>
-            </header>
-            <main className="flex w-full max-w-3xl flex-col gap-4">
+            </div>
+            <div className="flex w-full max-w-3xl flex-col gap-4">
                 <Skeleton className="h-32 w-full rounded-xl"/>
                 <Skeleton className="h-56 w-full rounded-xl"/>
-            </main>
+            </div>
         </div>
     );
 }

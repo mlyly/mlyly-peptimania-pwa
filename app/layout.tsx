@@ -73,11 +73,22 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     </head>
     <body className="min-h-full flex flex-col">
     <OfflineNotice/>
+    <a
+        href="#main"
+        className="bg-background text-foreground focus-visible:ring-ring/50 sr-only z-50 rounded-md border px-3 py-2 text-sm font-medium focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus-visible:ring-[3px]"
+    >
+        Skip to content
+    </a>
     <AppNav/>
-    {/* Bottom padding keeps content clear of the phone tab bar. */}
-    <div className="flex flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0">
+    {/* The one <main> landmark. Bottom padding keeps content clear of the
+        phone tab bar. */}
+    <main
+        id="main"
+        tabIndex={-1}
+        className="flex flex-1 flex-col pb-[calc(4rem+env(safe-area-inset-bottom))] outline-none lg:pb-0"
+    >
         {children}
-    </div>
+    </main>
     <TermsGate/>
     <Toaster/>
     <ServiceWorkerRegister/>

@@ -51,15 +51,39 @@ function DialogContent({
                            className,
                            children,
                            showCloseButton = true,
+                           onOpenAutoFocus,
+                           onCloseAutoFocus,
                            ...props
                        }: React.ComponentProps<typeof DialogPrimitive.Content> & {
     showCloseButton?: boolean
 }) {
+    // Radix returns focus only to a <DialogTrigger>. Our dialogs are opened
+    // from state (buttons, menu items, URL intents), so remember whatever had
+    // focus when the dialog opened and return there on close; if that element
+    // is gone (e.g. a deleted row), land on <main> rather than <body>.
+    const returnFocusRef = React.useRef<HTMLElement | null>(null)
+    // Fires on every open, before Radix moves focus into the dialog.
+    const handleOpenAutoFocus = React.useCallback((event: Event) => {
+        const active = document.activeElement
+        returnFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null
+        onOpenAutoFocus?.(event)
+    }, [onOpenAutoFocus])
+    const handleCloseAutoFocus = React.useCallback((event: Event) => {
+        onCloseAutoFocus?.(event)
+        if (event.defaultPrevented) return
+        event.preventDefault()
+        const target = returnFocusRef.current
+        if (target?.isConnected) target.focus({preventScroll: true})
+        else document.getElementById("main")?.focus({preventScroll: true})
+    }, [onCloseAutoFocus])
+
     return (
         <DialogPortal data-slot="dialog-portal">
             <DialogOverlay/>
             <DialogPrimitive.Content
                 data-slot="dialog-content"
+                onOpenAutoFocus={handleOpenAutoFocus}
+                onCloseAutoFocus={handleCloseAutoFocus}
                 className={cn(
                     // Phones: bottom sheet (full width, thumb-reachable actions,
                     // slides up). sm+: centred dialog. Both scroll internally

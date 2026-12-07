@@ -151,6 +151,8 @@ export function ImportCard({onImported}: { onImported: () => void }) {
                     ref={fileInputRef}
                     type="file"
                     accept="application/json,.json,.enc.json"
+                    aria-label="Backup file"
+                    tabIndex={-1}
                     className="sr-only"
                     onChange={(e) => {
                         void handleFilePicked(e.target.files?.[0]);

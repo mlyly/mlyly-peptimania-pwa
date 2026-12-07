@@ -375,7 +375,7 @@ function MedicationForm({medication, schedules, onSaved, onCancel}: MedicationFo
                         open={advancedOpen || absorptionInvalid}
                         onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
                     >
-                        <summary className="text-muted-foreground hover:text-foreground flex w-fit cursor-pointer list-none items-center gap-1 text-sm font-medium select-none [&::-webkit-details-marker]:hidden">
+                        <summary className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex w-fit cursor-pointer list-none items-center gap-1 rounded-sm text-sm font-medium outline-none select-none focus-visible:ring-[3px] [&::-webkit-details-marker]:hidden">
                             <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden/>
                             Advanced: absorption
                         </summary>

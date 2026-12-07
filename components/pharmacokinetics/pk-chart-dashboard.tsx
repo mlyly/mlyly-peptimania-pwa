@@ -557,7 +557,7 @@ export function PkChartDashboard() {
                                                     unit
                                                 )}
                                             </span>
-                                            <span className="text-muted-foreground/70 tabular-nums">
+                                            <span className="text-muted-foreground tabular-nums">
                                                 t½ {formatNumber(item.profile.halfLifeHours)}h
                                             </span>
                                         </div>
