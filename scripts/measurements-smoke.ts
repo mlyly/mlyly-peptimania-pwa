@@ -15,6 +15,7 @@
 import "fake-indexeddb/auto";
 
 import {
+    buildExportPayload,
     canonicalChecksum,
     db,
     ensureDatabase,
@@ -504,6 +505,21 @@ async function main() {
         promoted.data.schemaVersion === LATEST_SCHEMA_VERSION &&
         (promoted.data.measurementTypes[0] as MeasurementType).id === "legacy"
     );
+
+    // The record-level import validator must accept everything the app writes.
+    {
+        const exported = await buildExportPayload();
+        try {
+            const reimported = await validateExportPayload(JSON.stringify(exported));
+            check(
+                "app-written trackers and readings (numeric + BP) pass import validation",
+                reimported.data.measurementLogs.length === exported.data.measurementLogs.length &&
+                exported.data.measurementLogs.length > 0
+            );
+        } catch (error) {
+            check("app-written trackers and readings (numeric + BP) pass import validation", false, error instanceof Error ? error.message : String(error));
+        }
+    }
 
     console.log(failed ? "\n✗ measurements smoke FAILED" : "\n✓ measurements smoke passed");
     if (failed) process.exit(1);

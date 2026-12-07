@@ -231,11 +231,16 @@ export interface AppSetting {
     value: unknown;
 }
 
-/** Automatic pre-migration snapshot written by the migration manager. */
+/**
+ * Automatic snapshot of the local data: written by the migration manager
+ * before a schema upgrade ("pre-migration") and before an import or restore
+ * replaces everything ("pre-import"). See `lib/db/backups.ts`.
+ */
 export interface BackupEntry {
     id: string;
-    kind: "pre-migration" | "manual";
+    kind: "pre-migration" | "pre-import" | "manual";
     createdAt: string;
+    /** Schema version of the data in `payload` (authoritative — see `backupPayloadJson`). */
     schemaVersion: number;
     payload: string; // JSON export payload (checksummed)
 }

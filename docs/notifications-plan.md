@@ -581,8 +581,10 @@ The service worker:
 - Clicking a dose reminder lands on the notification centre and highlights the occurrence
   (`/notifications?focus=<occurrenceKey>`).
 
-`app/sw.ts` implements `push` (detailed-payload decryption with generic fallback; skipped when a
-visible app window already shows the reminder, while test pushes always show),
+`app/sw.ts` implements `push` (detailed-payload decryption with generic fallback; every push
+shows a notification — required by `userVisibleOnly`, and Safari revokes subscriptions whose
+pushes show nothing — but silently and without re-alerting while a visible app window already
+shows the reminder),
 `notificationclick` (same-origin focus/open) and `pushsubscriptionchange` (re-registers the
 device from the last sync snapshot, then asks any open page to run a full sync).
 

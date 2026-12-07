@@ -36,6 +36,14 @@ push endpoints and reminder timestamps in a server-side SQLite file — never me
 - **Local Only**: Zero server calls or external API dependencies for storing user data.
 - **Data Export**: JSON file export with version metadata and payload checksum.
 - **Data Import**: File reader validation with migration checks before database replacement/merging.
+  After older payloads are promoted (`upSnapshot`), every record is checked by
+  `lib/db/import-validation.ts` (types strict, values lenient, unknown fields kept); any problem
+  rejects the whole file before anything is written.
+- **Automatic backups** (`lib/db/backups.ts`): a snapshot is stored in the `backups` store before a
+  schema migration (`pre-migration`, labelled with the *pre*-upgrade version) and before a
+  replace-mode import or restore (`pre-import`); the newest 5 of each kind are kept. Settings →
+  Automatic backups lists them for download, restore (fully validated, itself undoable) or
+  deletion. Backups are local only and never exported.
 
 ### 2.2 Schema Migration System
 

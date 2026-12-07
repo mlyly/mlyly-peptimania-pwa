@@ -1667,6 +1667,21 @@ async function main() {
         );
     }
 
+    // The record-level import validator must accept everything the app writes.
+    {
+        const exported = await buildExportPayload();
+        try {
+            const reimported = await validateExportPayload(JSON.stringify(exported));
+            check(
+                "app-written schedules (revisions, pauses) and dose logs pass import validation",
+                reimported.data.schedules.length === exported.data.schedules.length &&
+                exported.data.schedules.length > 0
+            );
+        } catch (error) {
+            check("app-written schedules (revisions, pauses) and dose logs pass import validation", false, error instanceof Error ? error.message : String(error));
+        }
+    }
+
     // ---------------------------------------------------------------- summary
     if (failed) {
         console.error("\nScheduling smoke test FAILED");

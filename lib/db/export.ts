@@ -1,6 +1,7 @@
 import {type Table} from "dexie";
 
 import {db} from "./database";
+import {describeImportIssues, findImportIssues} from "./import-validation";
 import {LATEST_SCHEMA_VERSION, MIGRATIONS} from "./migrations";
 import type {DatabaseSnapshot} from "./types";
 
@@ -39,6 +40,7 @@ export class ImportError extends Error {
             | "unknown-format"
             | "checksum-mismatch"
             | "schema-too-new"
+            | "invalid-records"
     ) {
         super(message);
         this.name = "ImportError";
@@ -70,8 +72,17 @@ export async function canonicalChecksum(data: unknown): Promise<string> {
     return sha256Hex(canonicalize(data));
 }
 
-/** Reads every domain table into a plain snapshot object. */
-export async function snapshotDatabase(): Promise<DatabaseSnapshot> {
+/**
+ * Reads every domain table into a plain snapshot object.
+ *
+ * `schemaVersion` must describe the data actually stored: the latest version
+ * normally, but the *pre*-migration version when the migration manager takes
+ * its backup before upgrading — otherwise restoring that backup would skip
+ * the upgrade steps its data still needs.
+ */
+export async function snapshotDatabase(
+    schemaVersion: number = LATEST_SCHEMA_VERSION
+): Promise<DatabaseSnapshot> {
     const [medications, schedules, doseLogs, measurementTypes, measurementLogs, settings] =
         await Promise.all([
             db.medications.toArray(),
@@ -82,7 +93,7 @@ export async function snapshotDatabase(): Promise<DatabaseSnapshot> {
             db.settings.toArray(),
         ]);
     return {
-        schemaVersion: LATEST_SCHEMA_VERSION,
+        schemaVersion,
         medications,
         schedules,
         doseLogs,
@@ -92,9 +103,15 @@ export async function snapshotDatabase(): Promise<DatabaseSnapshot> {
     };
 }
 
-/** Builds a checksummed export payload from a snapshot of the live database. */
-export async function buildExportPayload(): Promise<ExportPayload> {
-    const data = await snapshotDatabase();
+/**
+ * Builds a checksummed export payload from a snapshot of the live database.
+ * Pass `schemaVersion` only when the stored data is not yet at the latest
+ * version (see `snapshotDatabase`).
+ */
+export async function buildExportPayload(
+    schemaVersion: number = LATEST_SCHEMA_VERSION
+): Promise<ExportPayload> {
+    const data = await snapshotDatabase(schemaVersion);
     const checksum = await canonicalChecksum(data);
     return {
         app: EXPORT_APP_ID,
@@ -170,6 +187,15 @@ export async function validateExportPayload(raw: string): Promise<ExportPayload>
             }
         }
     }
+
+    const issues = findImportIssues(payload.data);
+    if (issues.length > 0) {
+        throw new ImportError(
+            `The file contains invalid records — nothing was imported. ${describeImportIssues(issues)}`,
+            "invalid-records"
+        );
+    }
+    if (!Array.isArray(payload.data.settings)) payload.data.settings = [];
 
     return payload as ExportPayload;
 }

@@ -1,10 +1,7 @@
+import {createBackup} from "./backups";
 import {db} from "./database";
-import {buildExportPayload} from "./export";
 import {LATEST_SCHEMA_VERSION, MIGRATIONS} from "./migrations";
-import {type BackupEntry, SCHEMA_VERSION_KEY} from "./types";
-
-/** Keep at most this many automatic pre-migration backups. */
-const MAX_AUTO_BACKUPS = 5;
+import {SCHEMA_VERSION_KEY} from "./types";
 
 export interface MigrationResult {
     from: number;
@@ -20,7 +17,8 @@ export interface MigrationResult {
  *     creation) atomically while upgrading.
  *  2. Read `meta.schema_version`; no-op when already current.
  *  3. Before applying any pending migration, write an automatic pre-migration
- *     backup snapshot into the `backups` table (capped at MAX_AUTO_BACKUPS).
+ *     backup snapshot into the `backups` table (see `backups.ts`), labelled
+ *     with the version its data is at, so restoring it re-runs the upgrade.
  *  4. Apply each data migration sequentially, oldest → newest, stamping the
  *     reached version into `meta` after each step resolves so a crash resumes
  *     cleanly on the next startup.
@@ -48,16 +46,7 @@ export async function runMigrations(): Promise<MigrationResult> {
 
     if (from !== null && from < LATEST_SCHEMA_VERSION) {
         // Auto-backup before migrations (AGENTS.md §6.4).
-        const payload = await buildExportPayload();
-        backupId = `pre-migration-${Date.now()}`;
-        await db.backups.add({
-            id: backupId,
-            kind: "pre-migration",
-            createdAt: new Date().toISOString(),
-            schemaVersion: from,
-            payload: JSON.stringify(payload),
-        } satisfies BackupEntry);
-        await pruneAutoBackups();
+        backupId = await createBackup("pre-migration", from);
     }
 
     const applied: number[] = [];
@@ -76,14 +65,4 @@ export async function runMigrations(): Promise<MigrationResult> {
     }
 
     return {from: from ?? 0, to: LATEST_SCHEMA_VERSION, applied, backupId};
-}
-
-async function pruneAutoBackups(): Promise<void> {
-    const autoBackups = await db.backups
-        .where("kind")
-        .equals("pre-migration")
-        .toArray();
-    autoBackups.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-    const stale = autoBackups.slice(MAX_AUTO_BACKUPS).map((b) => b.id);
-    if (stale.length > 0) await db.backups.bulkDelete(stale);
 }

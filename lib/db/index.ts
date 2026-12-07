@@ -5,6 +5,8 @@ export * from "./database";
 export * from "./migrations";
 export * from "./migration-manager";
 export * from "./export";
+export * from "./backups";
+export * from "./import-validation";
 export * from "./cryptography";
 export * from "./wipe";
 export * from "./quota";

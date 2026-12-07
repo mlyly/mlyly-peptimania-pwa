@@ -353,9 +353,13 @@ self.addEventListener("push", (event) => {
     const data = readPushData(event);
     event.waitUntil(
         (async () => {
-            // A visible app already shows the reminder as an in-app alert; a second
-            // system notification for the same dose would be a duplicate.
-            if (!isTestPush(data.raw) && (await anyVisibleWindow())) return;
+            // Every push must show a notification. Subscriptions are created
+            // with `userVisibleOnly: true`; Safari/iOS revokes a subscription
+            // after a few pushes that show nothing, and Chrome substitutes a
+            // generic "site updated in the background" notice. When the app
+            // is on screen it already shows the reminder in-app, so the system
+            // notification is delivered quietly instead of being skipped.
+            const quiet = !isTestPush(data.raw) && (await anyVisibleWindow());
             const payload = await resolvePushPayload(data);
             // `renotify` is part of the Notifications spec used by browsers,
             // but is missing from this project's DOM lib version — keep it
@@ -363,9 +367,11 @@ self.addEventListener("push", (event) => {
             const options: NotificationOptions & { renotify?: boolean } = {
                 body: payload.body,
                 tag: payload.tag,
+                // No sound or vibration while the app is visible.
+                silent: quiet,
                 // Re-alert when a reminder is replaced (e.g. a retry with the
-                // same tag).
-                renotify: true,
+                // same tag) — unless the app is already showing it.
+                renotify: !quiet,
                 icon: "/icons/icon-192.png",
                 badge: "/icons/icon-192.png",
                 data: {url: notificationTargetUrl(payload.url)},

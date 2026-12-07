@@ -21,6 +21,7 @@ import {
     runMigrations,
     type Schedule,
     SCHEMA_VERSION_KEY,
+    validateExportPayload,
 } from "../lib/db";
 import {
     activeSchedulesFor,
@@ -317,7 +318,9 @@ async function main() {
         })
     );
 
-    // PUT semantics: update without reconstitution clears it.
+    // PUT semantics: update without reconstitution clears it. (Wait a tick so
+    // the update cannot land in the same millisecond as the create.)
+    await new Promise((resolve) => setTimeout(resolve, 2));
     const updated = await updateMedication(created.id, {
         ...bpcInput,
         name: "BPC-157 (5 mg vials)",
@@ -830,6 +833,21 @@ async function main() {
     });
     const linked = await countLinkedRecords(bpc.id);
     check("linked records counted", linked.schedules === 2 && linked.doseLogs === 1);
+    // The record-level import validator must accept everything the app writes.
+    {
+        const exported = await buildExportPayload();
+        try {
+            const reimported = await validateExportPayload(JSON.stringify(exported));
+            check(
+                "app-written medications (lots, reconstitution, PK fields) pass import validation",
+                reimported.data.medications.length === exported.data.medications.length &&
+                exported.data.medications.length > 0
+            );
+        } catch (error) {
+            check("app-written medications (lots, reconstitution, PK fields) pass import validation", false, error instanceof Error ? error.message : String(error));
+        }
+    }
+
     const deletedCounts = await deleteMedication(bpc.id);
     check(
         "delete cascades schedules and logs",
