@@ -8,17 +8,17 @@
 import Link from "next/link";
 import {ArrowRight, BellRing, TriangleAlert} from "lucide-react";
 
-import {useTrackerData} from "@/components/scheduling/use-tracker-data";
+import type {TrackerData} from "@/components/scheduling/use-tracker-data";
 import {hasCurrentNotificationConsent} from "@/lib/notifications";
 import {dayOccurrences} from "@/lib/scheduling/occurrences";
 import {useAppSettings} from "@/lib/settings";
 import {cn} from "@/lib/utils";
 
-export function NotificationDueBanner() {
-    const {phase, data} = useTrackerData();
+/** Banner for already-loaded tracker data (the dashboard shares one load). */
+export function DueBanner({data}: { data: TrackerData }) {
     const {settings, loaded} = useAppSettings();
 
-    if (!loaded || phase.phase !== "ready") return null;
+    if (!loaded) return null;
 
     const consentCurrent = hasCurrentNotificationConsent(
         settings["notifications.consentAt"],

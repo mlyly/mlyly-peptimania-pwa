@@ -35,8 +35,9 @@ function ToastViewport({
             data-slot="toast-viewport"
             className={cn(
                 "pointer-events-none fixed inset-x-0 bottom-0 z-50 flex max-h-dvh w-full flex-col-reverse items-center gap-2 p-4 outline-none sm:inset-x-auto sm:right-0 sm:items-end",
-                // Respect the PWA home-indicator safe area.
-                "[padding-bottom:max(1rem,env(safe-area-inset-bottom))]",
+                // Clear the bottom tab bar (below lg) and the PWA
+                // home-indicator safe area.
+                "[padding-bottom:calc(5rem+env(safe-area-inset-bottom))] lg:[padding-bottom:max(1rem,env(safe-area-inset-bottom))]",
                 className
             )}
             {...props}

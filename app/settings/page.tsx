@@ -2,6 +2,8 @@ import type {Metadata} from "next";
 
 import {PageShell} from "@/components/app/page-shell";
 import {StorageStatus} from "@/components/app/storage-status";
+import {AboutCard} from "@/components/settings/about-card";
+import {AppearanceSettings} from "@/components/settings/appearance-settings";
 import {ChartSettings} from "@/components/settings/chart-settings";
 import {DataManagement} from "@/components/settings/data-management";
 import {NotificationSettings} from "@/components/settings/notification-settings";
@@ -20,9 +22,11 @@ export default function SettingsPage() {
             description="Your data lives only in this browser. Nothing leaves your device unless you enable the optional notification relay."
         >
             <StorageStatus/>
+            <AppearanceSettings/>
             <ChartSettings/>
             <NotificationSettings/>
             <DataManagement/>
+            <AboutCard/>
         </PageShell>
     );
 }

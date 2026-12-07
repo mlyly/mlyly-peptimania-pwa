@@ -1,18 +1,13 @@
 import {PageShell} from "@/components/app/page-shell";
-import {DashboardChecklist} from "@/components/scheduling/dashboard-checklist";
-import {NotificationDueBanner} from "@/components/notifications/due-banner";
+import {Dashboard} from "@/components/dashboard/dashboard";
 
 export default function Home() {
     return (
         <PageShell
-            title="Peptimania"
-            home
+            title="Today"
             description="A privacy-first peptide & medication tracker. Everything runs in your browser and keeps working offline."
         >
-            <NotificationDueBanner/>
-            {/* Live "Today's Doses" checklist (Quick Log) — the dashboard's
-                working module. Boots the local DB itself. */}
-            <DashboardChecklist manageHref="/schedules"/>
+            <Dashboard/>
         </PageShell>
     );
 }

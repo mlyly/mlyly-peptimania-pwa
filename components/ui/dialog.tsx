@@ -113,7 +113,9 @@ function DialogFooter({
                 // The negative margins cancel DialogContent's padding so the
                 // bar spans edge to edge; it must be the content's last child
                 // (directly or as the last child of a full-height <form>).
-                "sticky bottom-0 z-10 -mx-6 -mb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col-reverse gap-2 border-t bg-background px-6 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:-mb-6 sm:flex-row sm:justify-end sm:pb-6",
+                // Sticky offsets are measured inside the scroller's padding,
+                // so a negative bottom equal to that padding pins it flush.
+                "sticky -bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-10 -mx-6 -mb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col-reverse gap-2 border-t bg-background px-6 pt-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:-bottom-6 sm:-mb-6 sm:flex-row sm:justify-end sm:pb-6",
                 className
             )}
             {...props}

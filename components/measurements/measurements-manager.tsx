@@ -24,6 +24,7 @@ import {cn} from "@/lib/utils";
 
 import {ConfirmDialog} from "@/components/app/confirm-dialog";
 import {LoadError} from "@/components/app/load-error";
+import {useUrlIntent} from "@/components/app/use-url-intent";
 import {ListPager} from "@/components/app/list-pager";
 import {usePagedTable} from "@/components/app/use-paged-table";
 import {Badge} from "@/components/ui/badge";
@@ -341,6 +342,14 @@ export function MeasurementsManager() {
         rangeLogs,
         `${selectedType?.id ?? ""}|${range}`
     );
+
+    // `/measurements?log=<typeId>` (dashboard quick-log) selects the tracker
+    // and opens the reading form.
+    useUrlIntent("log", phase.phase === "ready", (params) => {
+        const typeId = params.get("log");
+        if (typeId && data.types.some((type) => type.id === typeId)) selectType(typeId);
+        openCreateLog();
+    });
 
     const emptyHint = React.useMemo(() => {
         if (!selectedType) return "";

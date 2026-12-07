@@ -14,6 +14,7 @@ import {ConfirmDialog} from "@/components/app/confirm-dialog";
 import {EmptyState, NoResults} from "@/components/app/empty-state";
 import {ListToolbar} from "@/components/app/list-toolbar";
 import {LoadError} from "@/components/app/load-error";
+import {useUrlIntent} from "@/components/app/use-url-intent";
 import {ListPager} from "@/components/app/list-pager";
 import {usePagedTable} from "@/components/app/use-paged-table";
 import {Badge} from "@/components/ui/badge";
@@ -161,6 +162,13 @@ export function DoseLogsManager() {
 
     const hasMedications = data.medications.length > 0;
 
+    // `/dose-logs?new=1` (the "Log" tab, dashboard shortcuts) opens the form.
+    // Without medications there is nothing to log yet: say so instead.
+    useUrlIntent("new", phase.phase === "ready", () => {
+        if (hasMedications) openCreate();
+        else toast.warning("Add a medication first — then you can log its doses.");
+    });
+
     // -- Render ------------------------------------------------------------
 
     if (phase.phase === "error") {
@@ -214,9 +222,9 @@ export function DoseLogsManager() {
                     </>
                 }
                 action={
-                    <Button onClick={openCreate} disabled={!hasMedications}>
+                    <Button onClick={openCreate} disabled={!hasMedications} aria-label="Log dose">
                         <Plus className="size-4" aria-hidden/>
-                        Log dose
+                        <span className="max-sm:hidden">Log dose</span>
                     </Button>
                 }
             />

@@ -1,7 +1,6 @@
 import * as React from "react";
 
-import {HomeLink} from "@/components/app/home-link";
-import {HomeNav} from "@/components/app/home-nav";
+import {OfflineIndicator} from "@/components/app/offline-indicator";
 import {cn} from "@/lib/utils";
 
 const WIDTH = {
@@ -14,26 +13,26 @@ export interface PageShellProps {
     title: React.ReactNode;
     /** One or two sentences. Hidden on phones to keep content above the fold. */
     description?: React.ReactNode;
+    /** Page-level buttons, right-aligned in the title row. */
+    actions?: React.ReactNode;
     width?: keyof typeof WIDTH;
-    /** The dashboard has no home link (it *is* home). */
-    home?: boolean;
     children: React.ReactNode;
 }
 
 /**
- * Page frame shared by every route: header row (home link, title, nav),
- * optional description and the content column. Keeps widths, spacing and
- * heading levels identical across pages.
+ * Page frame shared by every route: title row (with offline indicator and
+ * optional actions), optional description and the content column. Global
+ * navigation lives in `AppNav` (root layout), so pages only declare content.
  */
-export function PageShell({title, description, width = "default", home = false, children}: PageShellProps) {
+export function PageShell({title, description, actions, width = "default", children}: PageShellProps) {
     const column = cn("flex w-full flex-col", WIDTH[width]);
     return (
-        <div className="flex flex-1 flex-col items-center gap-4 px-4 pb-12 sm:gap-6">
-            <header className={cn(column, "gap-2 pt-2")}>
-                <div className={cn("flex items-center", home ? "gap-3" : "gap-1")}>
-                    {!home && <HomeLink/>}
-                    <h1 className="shrink-0 text-2xl font-semibold tracking-tight">{title}</h1>
-                    <HomeNav/>
+        <div className="flex flex-1 flex-col items-center gap-4 px-4 pt-4 pb-8 sm:gap-6 lg:pt-6">
+            <header className={cn(column, "gap-1.5")}>
+                <div className="flex min-h-9 items-center gap-2">
+                    <h1 className="min-w-0 truncate text-2xl font-semibold tracking-tight">{title}</h1>
+                    <OfflineIndicator/>
+                    {actions && <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>}
                 </div>
                 {description && (
                     <p className="text-muted-foreground hidden max-w-2xl text-sm sm:block">{description}</p>

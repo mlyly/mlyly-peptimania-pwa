@@ -4,8 +4,8 @@ import * as React from "react";
 import Link from "next/link";
 import {ChartSpline, Clock3, Info, Pill, RefreshCw, Sparkles, TriangleAlert,} from "lucide-react";
 
-import type {Medication} from "@/lib/db/types";
 import {buildPkConcentrationSeries, type PkResult} from "@/lib/pharmacokinetics";
+import {hasHalfLife, SERIES_COLORS} from "@/lib/pharmacokinetics/charting";
 import {useAppSettings} from "@/lib/settings";
 import {
     buildConcentrationChartRows,
@@ -36,32 +36,9 @@ import {medicationIndex, useTrackerData} from "@/components/scheduling/use-track
 import {PkChartControls} from "./pk-chart-controls";
 import {PkConcentrationChart} from "./pk-concentration-chart";
 
-// Stable palette: CSS chart tokens first, then accessible fallbacks for
-// dashboards with more than five medications.
-const SERIES_COLORS = [
-    "var(--chart-1)",
-    "var(--chart-2)",
-    "var(--chart-3)",
-    "var(--chart-4)",
-    "var(--chart-5)",
-    "#8b5cf6",
-    "#ec4899",
-    "#0ea5e9",
-    "#22c55e",
-    "#f97316",
-] as const;
-
 type PkState =
     | { result: PkResult; error?: never }
     | { result?: never; error: string };
-
-function hasHalfLife(medication: Medication): boolean {
-    return (
-        medication.halfLifeHours !== undefined &&
-        Number.isFinite(medication.halfLifeHours) &&
-        medication.halfLifeHours > 0
-    );
-}
 
 function windowLabel(startMs: number, endMs: number): string {
     return `${formatDay(new Date(startMs))} – ${formatDay(new Date(endMs - 1))}`;

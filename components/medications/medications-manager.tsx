@@ -375,7 +375,7 @@ export function MedicationsManager() {
                             </SelectContent>
                         </Select>
                         <Select value={sortBy} onValueChange={(value) => setSortBy(value as SortOption)}>
-                            <SelectTrigger aria-label="Sort order" className="w-44">
+                            <SelectTrigger aria-label="Sort order" className="w-40 sm:w-44">
                                 <ArrowDownUp className="size-4" aria-hidden/>
                                 <SelectValue/>
                             </SelectTrigger>
@@ -388,9 +388,9 @@ export function MedicationsManager() {
                     </>
                 }
                 action={
-                    <Button onClick={openCreate}>
+                    <Button onClick={openCreate} aria-label="Add medication">
                         <Plus className="size-4" aria-hidden/>
-                        Add medication
+                        <span className="max-sm:hidden">Add medication</span>
                     </Button>
                 }
             />

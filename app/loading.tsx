@@ -8,11 +8,11 @@ import {Skeleton} from "@/components/ui/skeleton";
 export default function Loading() {
     return (
         <div
-            className="flex flex-1 flex-col items-center gap-4 px-4 pb-12 sm:gap-6"
+            className="flex flex-1 flex-col items-center gap-4 px-4 pt-4 pb-8 sm:gap-6 lg:pt-6"
             aria-busy="true"
             aria-live="polite"
         >
-            <header className="flex w-full max-w-3xl flex-col gap-2 pt-2">
+            <header className="flex w-full max-w-3xl flex-col gap-1.5">
                 <Skeleton className="h-9 w-44"/>
                 <Skeleton className="hidden h-4 w-full max-w-xl sm:block"/>
             </header>
