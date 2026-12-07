@@ -39,6 +39,8 @@ export interface NotificationServerConfig {
     extraPushHosts: string[];
     /** Per-request timeout for a push-service request, in milliseconds. */
     pushTimeoutMs: number;
+    /** Reverse proxies in front of the app that append to X-Forwarded-For (see `clientIp`). */
+    trustedProxyHops: number;
 }
 
 const DEFAULT_DB_PATH = ".data/notifications.sqlite";
@@ -114,5 +116,6 @@ export function getNotificationServerConfig(): NotificationServerConfig {
             .map((host) => host.trim().toLowerCase().replace(/^\.+/, ""))
             .filter(Boolean),
         pushTimeoutMs: envInt("NOTIFICATIONS_PUSH_TIMEOUT_MS", DEFAULT_PUSH_TIMEOUT_MS, 100, 60_000),
+        trustedProxyHops: envInt("NOTIFICATIONS_TRUSTED_PROXY_HOPS", 1, 0, 10),
     };
 }

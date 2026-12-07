@@ -332,9 +332,10 @@ Authorization: Bearer <token>
 
 Reject mismatched token hashes with `401`. Use constant-time comparison. Every mutation is
 rate-limited by IP before authentication (`mutate-ip`), so unauthenticated floods are bounded too;
-sync, test and delete are also limited per subscription. The client IP is the last
-`X-Forwarded-For` hop added by the reverse proxy, never an earlier, client-supplied one. Request bodies are capped at
-1 MiB and validated with Zod. Mutation requests from an `Origin` other than the app's own
+sync, test and delete are also limited per subscription. The client IP is the
+`X-Forwarded-For` hop added by the outermost trusted proxy — `NOTIFICATIONS_TRUSTED_PROXY_HOPS`
+from the end (default 1) — never an earlier, client-supplied one. Request bodies are capped at
+1 MiB, enforced while streaming (chunked or under-declared bodies are cut off), and validated with Zod. Mutation requests from an `Origin` other than the app's own
 must be allowlisted via `NOTIFICATIONS_ALLOWED_ORIGINS`.
 
 ---
@@ -655,6 +656,7 @@ device from the last sync snapshot, then asks any open page to run a full sync).
 | `NOTIFICATIONS_SENT_RETENTION_DAYS`         | `7`                              | Delivered-reminder retention                     |
 | `NOTIFICATIONS_EXTRA_PUSH_HOSTS`            | —                                | Extra push-service hostnames (subdomains match)  |
 | `NOTIFICATIONS_PUSH_TIMEOUT_MS`             | `10000`                          | Per-push request timeout (hard cap: 2×)          |
+| `NOTIFICATIONS_TRUSTED_PROXY_HOPS`          | `1`                              | Proxies appending to X-Forwarded-For (rate limit) |
 | `NEXT_PUBLIC_NOTIFICATION_RELAY_URL`        | same origin                      | Optional external relay base URL                 |
 
 Without VAPID keys the app builds and runs normally: `/v1/config` returns

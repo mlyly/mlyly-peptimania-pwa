@@ -30,7 +30,7 @@ export interface SchemaVersion {
     stores: Record<string, string>;
 }
 
-export const LATEST_SCHEMA_VERSION = 11;
+export const LATEST_SCHEMA_VERSION = 12;
 
 /**
  * Index declarations. Primary keys (`id`) are non-indexed UUIDs; other fields
@@ -128,6 +128,14 @@ export const SCHEMA_VERSIONS: SchemaVersion[] = [
         // schedule no longer rewrites its past occurrences. Additive and
         // non-indexed.
         version: 11,
+        stores: {},
+    },
+    {
+        // v12 adds optional `mgPerMl` to dose logs: the reconstitution
+        // concentration a volume (mL) dose was drawn at, so later changes to
+        // the medication's reconstitution do not rewrite past doses.
+        // Non-indexed.
+        version: 12,
         stores: {},
     },
 ];
@@ -230,6 +238,19 @@ function isDoseUnitV6(value: unknown): value is DoseUnitV6 {
 
 function isMassUnitV6(value: unknown): value is MassUnitV6 {
     return typeof value === "string" && (MASS_UNIT_VALUES_V6 as readonly string[]).includes(value);
+}
+
+/** Frozen v12 copy of the mg-per-mL concentration (IU uses the 1:1 fallback). */
+function concentrationMgPerMlV12(medication: Record<string, unknown>): number | undefined {
+    const recon = asRecord(medication.reconstitution);
+    const quantity = positiveNumber(recon?.vialQuantity);
+    const water = positiveNumber(recon?.bacWaterAmountMl);
+    if (quantity === undefined || water === undefined) return undefined;
+    const unit = recon?.vialQuantityUnit;
+    const factor = unit === "mg" || unit === "IU" ? 1 : unit === "mcg" ? 0.001 : undefined;
+    if (factor === undefined) return undefined;
+    const mgPerMl = (quantity * factor) / water;
+    return Number.isFinite(mgPerMl) && mgPerMl > 0 ? mgPerMl : undefined;
 }
 
 /**
@@ -523,6 +544,47 @@ export const MIGRATIONS: Migration[] = [
         upSnapshot: () => {
             // Additive optional fields: import payloads from older versions are
             // accepted as-is.
+        },
+    },
+    {
+        version: 12,
+        description:
+            "Dose logs: volume (mL) doses record the reconstitution concentration " +
+            "(`mgPerMl`) they were drawn at. Existing mL logs are stamped with the " +
+            "medication's current concentration — the best value available — so " +
+            "later reconstitution edits no longer change them.",
+        up: async (target) => {
+            const database = target as PepDatabase;
+            await database.transaction("rw", database.medications, database.doseLogs, async () => {
+                const medications = await database.medications.toArray();
+                const concentrations = new Map(
+                    medications.map((medication) => [
+                        medication.id,
+                        concentrationMgPerMlV12(medication as unknown as Record<string, unknown>),
+                    ])
+                );
+                const logs = await database.doseLogs.where("medicationId").anyOf([...concentrations.keys()]).toArray();
+                for (const log of logs) {
+                    const mgPerMl = concentrations.get(log.medicationId);
+                    if (log.unit !== "mL" || mgPerMl === undefined || log.mgPerMl !== undefined) continue;
+                    await database.doseLogs.update(log.id, {mgPerMl});
+                }
+            });
+        },
+        upSnapshot: (data) => {
+            const snapshot = data as { medications?: unknown[]; doseLogs?: unknown[] };
+            if (!Array.isArray(snapshot.medications) || !Array.isArray(snapshot.doseLogs)) return;
+            const concentrations = new Map<unknown, number | undefined>();
+            for (const row of snapshot.medications) {
+                const record = asRecord(row);
+                if (record) concentrations.set(record.id, concentrationMgPerMlV12(record));
+            }
+            for (const row of snapshot.doseLogs) {
+                const log = asRecord(row);
+                if (!log || log.unit !== "mL" || log.mgPerMl !== undefined) continue;
+                const mgPerMl = concentrations.get(log.medicationId);
+                if (mgPerMl !== undefined) log.mgPerMl = mgPerMl;
+            }
         },
     },
 ];

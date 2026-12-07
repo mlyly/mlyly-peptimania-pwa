@@ -185,6 +185,14 @@ export interface DoseLog {
      */
     injectionSite?: string;
     notes?: string;
+    /**
+     * v12: for a volume (`mL`) dose, the reconstitution concentration in mg/mL
+     * the dose was drawn at. Converting the log to mass uses this rather than
+     * the medication's current reconstitution, so re-mixing a new vial at a
+     * different strength does not rewrite past doses. Absent → the current
+     * concentration is used (no better information).
+     */
+    mgPerMl?: number;
 }
 
 /** How values for a measurement type are entered and stored. */

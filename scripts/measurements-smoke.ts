@@ -96,8 +96,8 @@ async function main() {
     // ============================================================ v8 pipeline
     const result = await ensureDatabase();
     check(
-        "fresh database lands at the latest schema (v11)",
-        LATEST_SCHEMA_VERSION === 11 && result.to === 11,
+        "fresh database lands at the latest schema (v12)",
+        LATEST_SCHEMA_VERSION === 12 && result.to === 12,
         `to=${result.to}`
     );
 

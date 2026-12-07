@@ -123,6 +123,13 @@ function DoseLogForm({log, medications, schedules, recentSites, onSaved, onCance
                                     })}
                                 </SelectContent>
                             </Select>
+                            {log?.scheduleId && field.value && field.value !== log.medicationId && (
+                                <FormDescription>
+                                    This dose was checked off from a schedule. Saving it under a
+                                    different medication turns it into a one-off dose, and that
+                                    scheduled dose shows as not taken again.
+                                </FormDescription>
+                            )}
                             <FormMessage/>
                         </FormItem>
                     )}

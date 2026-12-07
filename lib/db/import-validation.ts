@@ -95,6 +95,7 @@ const doseLog = z.looseObject({
     scheduledFor: optionalText,
     injectionSite: optionalText,
     notes: optionalText,
+    mgPerMl: optionalNumber,
 });
 
 const measurementType = z.looseObject({

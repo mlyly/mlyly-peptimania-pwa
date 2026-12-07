@@ -79,7 +79,7 @@ To handle future app updates without breaking user data:
 > sum of priced lots (unpriced lots are excluded). Additive, so the v6 → v7 migration is a
 > no-op.
 >
-> **v8 (current):** a new `settings` store holds application-configuration
+> **v8:** a new `settings` store holds application-configuration
 > entries — one `{key, value}` row per toggleable feature setting (chart time
 > range, chart display unit, hidden medications on the concentration chart,
 > per-table list page sizes, notification opt-in/consent and reminder
@@ -153,6 +153,13 @@ interface Medication {
 > no open interval) never fires, as before. Logging a scheduled occurrence that is already logged
 > (same schedule, same local day) returns the existing log instead of adding a duplicate.
 >
+> **v12:** a volume (`mL`) dose log records the reconstitution concentration it was drawn at
+> (`mgPerMl`), and the PK model converts it with that value rather than the medication's current
+> reconstitution, so re-mixing a vial at a new strength no longer rewrites past doses. The v11 → v12
+> migration (and import promotion) stamps existing mL logs with the concentration current at upgrade
+> time. Editing a dose log to a different medication drops its `scheduleId`/`scheduledFor` pin —
+> it becomes a one-off, and the schedule's occurrence shows as not logged again.
+>
 > **Injection-site capture:** checking off a peptide/injection dose opens a body-map dialog
 > (`components/dose-logs/injection-site-dialog.tsx`). The abdomen offers a 4 × 2 grid of
 > approximate areas (each side's love handle and abdomen, upper/lower), alongside upper arms,
@@ -193,6 +200,7 @@ interface DoseLog {
   // offers presets plus an "other" free-text field.
   injectionSite?: string;
     notes?: string;
+  mgPerMl?: number; // v12: concentration an mL dose was drawn at
 }
 ```
 

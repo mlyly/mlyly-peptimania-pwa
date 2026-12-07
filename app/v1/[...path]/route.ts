@@ -15,6 +15,7 @@
 import {z} from "zod";
 
 import {authenticate, bearerToken, clientIp} from "@/lib/server/notifications/auth";
+import {BodyTooLargeError, InvalidJsonError, readJsonBody} from "@/lib/server/notifications/body";
 import {evaluateCors, preflightResponse} from "@/lib/server/notifications/cors";
 import {authenticateAnySubscription, databaseIsHealthy} from "@/lib/server/notifications/db";
 import {consumeRateLimit, rateLimitResponse} from "@/lib/server/notifications/rate-limit";
@@ -58,24 +59,8 @@ function mutationCors(request: Request): {
     return evaluateCors(request);
 }
 
-async function readJson(request: Request): Promise<unknown> {
-    const declared = Number(request.headers.get("content-length") ?? "0");
-    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
-        throw new BodyTooLargeError();
-    }
-    const text = await request.text();
-    if (text.length > MAX_BODY_BYTES) throw new BodyTooLargeError();
-    try {
-        return JSON.parse(text);
-    } catch {
-        throw new InvalidJsonError();
-    }
-}
-
-class BodyTooLargeError extends Error {
-}
-
-class InvalidJsonError extends Error {
+function readJson(request: Request): Promise<unknown> {
+    return readJsonBody(request, MAX_BODY_BYTES);
 }
 
 function validationError(

@@ -1069,8 +1069,8 @@ async function main() {
 
     const migrated = await runMigrations();
     check(
-        "runMigrations reports v2 → v11 (applies v3 … v11)",
-        migrated.from === 2 && migrated.to === 11 && migrated.applied.join() === "3,4,5,6,7,8,9,10,11",
+        "runMigrations reports v2 → v12 (applies v3 … v12)",
+        migrated.from === 2 && migrated.to === 12 && migrated.applied.join() === "3,4,5,6,7,8,9,10,11,12",
         `got ${migrated.from} → ${migrated.to} (${migrated.applied.join()})`
     );
 

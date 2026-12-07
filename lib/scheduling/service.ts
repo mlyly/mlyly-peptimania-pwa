@@ -17,6 +17,7 @@ import {
     type SchedulePause,
     type ScheduleRevision,
 } from "@/lib/db";
+import {reconstitutionConcentration} from "@/lib/medications/derived";
 import {requestNotificationSync} from "@/lib/notifications/sync-events";
 
 import {doseLogOccurrenceDayIso, scheduleChangeEffectiveDate} from "./occurrences";
@@ -255,6 +256,16 @@ async function existingOccurrenceLog(
 }
 
 /**
+ * The concentration (mg/mL) a volume dose of `medicationId` is drawn at right
+ * now, recorded on the log so later reconstitution changes do not rewrite it.
+ */
+async function currentMgPerMl(medicationId: string, unit: DoseLog["unit"]): Promise<number | undefined> {
+    if (unit !== "mL") return undefined;
+    const medication = await db.medications.get(medicationId);
+    return medication ? reconstitutionConcentration(medication)?.mgPerMl : undefined;
+}
+
+/**
  * Logs a dose. When `scheduledFor` is provided (checklist / calendar logging)
  * the log is pinned to that occurrence; `scheduleId` without `scheduledFor`
  * records a logged-from-a-schedule ad-hoc dose.
@@ -265,9 +276,10 @@ async function existingOccurrenceLog(
  */
 export async function logDose(input: DoseLogInput): Promise<DoseLog> {
     const parsed = doseLogInputSchema.parse(input);
-    const log = await db.transaction("rw", db.doseLogs, async () => {
+    const log = await db.transaction("rw", db.doseLogs, db.medications, async () => {
         const existing = await existingOccurrenceLog(parsed);
         if (existing) return existing;
+        const mgPerMl = await currentMgPerMl(parsed.medicationId, parsed.unit);
         const created: DoseLog = {
             id: newId(),
             medicationId: parsed.medicationId,
@@ -278,6 +290,7 @@ export async function logDose(input: DoseLogInput): Promise<DoseLog> {
             scheduledFor: parsed.scheduledFor,
             injectionSite: parsed.injectionSite || undefined,
             notes: parsed.notes?.trim() || undefined,
+            ...(mgPerMl !== undefined ? {mgPerMl} : {}),
         };
         await db.doseLogs.add(created);
         return created;
@@ -288,26 +301,47 @@ export async function logDose(input: DoseLogInput): Promise<DoseLog> {
 
 /**
  * Updates an existing dose log. Medication, amount, unit, timestamp, site
- * and notes are PUT (unset optional fields clear the stored value), but the
+ * and notes are PUT (unset optional fields clear the stored value). The
  * provenance fields `scheduleId` / `scheduledFor` are preserved — they pin
  * the log to the occurrence it completed, and the checklist's matching
- * depends on that.
+ * depends on that — unless the medication changes: a dose of another
+ * medication cannot have completed that schedule's occurrence, so the log
+ * becomes a one-off and the occurrence shows as not logged again.
+ *
+ * The recorded concentration of a volume dose (`mgPerMl`) is kept while the
+ * log stays an mL dose of the same medication; otherwise it is re-read from
+ * the (new) medication's current reconstitution, or dropped for mass units.
  */
 export async function updateDoseLog(id: string, input: DoseLogUpdateInput): Promise<DoseLog> {
     const parsed = doseLogUpdateInputSchema.parse(input);
-    const existing = await db.doseLogs.get(id);
-    if (!existing) throw new Error("Dose log not found — it may have been deleted.");
+    const log = await db.transaction("rw", db.doseLogs, db.medications, async () => {
+        const existing = await db.doseLogs.get(id);
+        if (!existing) throw new Error("Dose log not found — it may have been deleted.");
 
-    const log: DoseLog = {
-        ...existing,
-        medicationId: parsed.medicationId,
-        doseAmount: parsed.doseAmount,
-        unit: parsed.unit,
-        timestamp: parsed.timestamp,
-        injectionSite: parsed.injectionSite || undefined,
-        notes: parsed.notes?.trim() || undefined,
-    };
-    await db.doseLogs.put(log);
+        const sameMedication = parsed.medicationId === existing.medicationId;
+        const {scheduleId, scheduledFor, mgPerMl: previousMgPerMl, ...rest} = existing;
+        const mgPerMl =
+            parsed.unit !== "mL"
+                ? undefined
+                : sameMedication && existing.unit === "mL" && previousMgPerMl !== undefined
+                    ? previousMgPerMl
+                    : await currentMgPerMl(parsed.medicationId, parsed.unit);
+
+        const updated: DoseLog = {
+            ...rest,
+            ...(sameMedication && scheduleId !== undefined ? {scheduleId} : {}),
+            ...(sameMedication && scheduledFor !== undefined ? {scheduledFor} : {}),
+            medicationId: parsed.medicationId,
+            doseAmount: parsed.doseAmount,
+            unit: parsed.unit,
+            timestamp: parsed.timestamp,
+            injectionSite: parsed.injectionSite || undefined,
+            notes: parsed.notes?.trim() || undefined,
+            ...(mgPerMl !== undefined ? {mgPerMl} : {}),
+        };
+        await db.doseLogs.put(updated);
+        return updated;
+    });
     requestNotificationSync();
     return log;
 }
@@ -329,7 +363,7 @@ export async function logDoses(
 ): Promise<DoseLog[]> {
     if (inputs.length === 0) return [];
     const timestamp = timestampIso ?? nowIso();
-    const logs = await db.transaction("rw", db.doseLogs, async () => {
+    const logs = await db.transaction("rw", db.doseLogs, db.medications, async () => {
         const created: DoseLog[] = [];
         for (const input of inputs) {
             const parsed = doseLogInputSchema.parse(input);
@@ -349,6 +383,8 @@ export async function logDoses(
                 injectionSite: parsed.injectionSite || undefined,
                 notes: parsed.notes?.trim() || undefined,
             };
+            const mgPerMl = await currentMgPerMl(parsed.medicationId, parsed.unit);
+            if (mgPerMl !== undefined) log.mgPerMl = mgPerMl;
             await db.doseLogs.add(log);
             created.push(log);
         }

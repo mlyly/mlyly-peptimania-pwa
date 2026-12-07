@@ -34,6 +34,8 @@ import {
     replaceReminders,
     upsertSubscription,
 } from "../lib/server/notifications/db";
+import {clientIp} from "../lib/server/notifications/auth";
+import {BodyTooLargeError, InvalidJsonError, readJsonBody} from "../lib/server/notifications/body";
 import {isAllowedPushEndpoint} from "../lib/server/notifications/endpoints";
 import {buildReminderPayload, type PushPayload} from "../lib/server/notifications/push";
 import {
@@ -535,6 +537,67 @@ async function main(): Promise<void> {
         !authenticateAnySubscription(idle.subscriptionId, idle.token) &&
         pruneResult.subscriptions >= 1
     );
+
+    // ---- Bounded body reads (issue: body read in full before the size check)
+    const LIMIT = 1024;
+    const streamOf = (chunks: number, size: number, onPull?: () => void) =>
+        new ReadableStream<Uint8Array>({
+            pull(controller) {
+                onPull?.();
+                if (chunks-- <= 0) controller.close();
+                else controller.enqueue(new Uint8Array(size).fill(0x20));
+            },
+        });
+    const chunkedRequest = (body: ReadableStream<Uint8Array>) =>
+        new Request("http://relay.test/v1/sync", {method: "POST", body, duplex: "half"} as RequestInit);
+    const rejects = async (request: Request, type: new () => Error) => {
+        try {
+            await readJsonBody(request, LIMIT);
+            return false;
+        } catch (error) {
+            return error instanceof type;
+        }
+    };
+
+    check("a small JSON body is parsed",
+        JSON.stringify(await readJsonBody(new Request("http://relay.test/", {method: "POST", body: '{"a":1}'}), LIMIT)) === '{"a":1}');
+    check("an oversized declared Content-Length is refused",
+        await rejects(new Request("http://relay.test/", {
+            method: "POST",
+            body: "{}",
+            headers: {"content-length": String(LIMIT + 1)},
+        }), BodyTooLargeError));
+    let pulls = 0;
+    check("a chunked body without Content-Length is cut off past the limit",
+        await rejects(chunkedRequest(streamOf(1_000_000, 512, () => pulls++)), BodyTooLargeError));
+    check(`…after reading only what the limit needs (${pulls} chunks of 1,000,000)`, pulls <= 4);
+    check("the limit counts bytes, not characters (600 × 'é' = 1,200 bytes)",
+        await rejects(new Request("http://relay.test/", {method: "POST", body: JSON.stringify("é".repeat(600))}),
+            BodyTooLargeError));
+    const atLimit = JSON.stringify("a".repeat(LIMIT - 2)); // exactly LIMIT bytes
+    check("a body exactly at the limit is accepted",
+        (await readJsonBody(new Request("http://relay.test/", {method: "POST", body: atLimit}), LIMIT)) ===
+        "a".repeat(LIMIT - 2));
+    check("malformed JSON is reported as such",
+        await rejects(new Request("http://relay.test/", {method: "POST", body: "{nope"}), InvalidJsonError));
+
+    // ---- Client address behind trusted proxies
+    const withXff = (value: string, realIp?: string) =>
+        new Request("http://relay.test/", {
+            headers: {"x-forwarded-for": value, ...(realIp ? {"x-real-ip": realIp} : {})},
+        });
+    check("one trusted proxy: the last hop is the client",
+        clientIp(withXff("6.6.6.6, 203.0.113.7"), 1) === "203.0.113.7");
+    check("two trusted proxies: the second-to-last hop is the client (spoofed first hop ignored)",
+        clientIp(withXff("6.6.6.6, 203.0.113.7, 172.64.0.1"), 2) === "203.0.113.7");
+    check("fewer hops than configured: the earliest hop is used",
+        clientIp(withXff("203.0.113.7"), 2) === "203.0.113.7");
+    check("no trusted proxy: forwarding headers are ignored",
+        clientIp(withXff("6.6.6.6", "7.7.7.7"), 0) === "direct");
+    check("X-Real-IP is used when there is no X-Forwarded-For",
+        clientIp(new Request("http://relay.test/", {headers: {"x-real-ip": "198.51.100.4"}}), 1) === "198.51.100.4");
+    check("the hop count defaults to 1 from the environment",
+        clientIp(withXff("6.6.6.6, 203.0.113.7")) === "203.0.113.7");
 
     closeNotificationDatabase();
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${dbPath}${suffix}`, {force: true});

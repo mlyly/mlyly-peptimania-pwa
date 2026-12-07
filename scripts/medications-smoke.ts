@@ -93,7 +93,7 @@ async function main() {
     const result = await ensureDatabase();
     check(
         "fresh database stamps the latest schema",
-        result.to === LATEST_SCHEMA_VERSION && LATEST_SCHEMA_VERSION === 11,
+        result.to === LATEST_SCHEMA_VERSION && LATEST_SCHEMA_VERSION === 12,
         `got ${result.to}`
     );
 
@@ -148,10 +148,10 @@ async function main() {
     const afterMigration = await db.medications.toArray();
     const byId = new Map(afterMigration.map((m) => [m.id, m]));
     check(
-        "migration reports v1 → v11",
+        "migration reports v1 → v12",
         migrated.from === 1 &&
-        migrated.to === 11 &&
-        migrated.applied.join() === "2,3,4,5,6,7,8,9,10,11",
+        migrated.to === 12 &&
+        migrated.applied.join() === "2,3,4,5,6,7,8,9,10,11,12",
         `got ${migrated.from} → ${migrated.to} (${migrated.applied.join()})`
     );
     check(

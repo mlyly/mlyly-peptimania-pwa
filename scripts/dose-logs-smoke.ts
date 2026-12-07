@@ -44,6 +44,7 @@ import {
     toDoseLogInput,
 } from "../lib/scheduling/schema";
 import {deleteDoseLog, getDoseLog, listDoseLogs, logDose, logDoses, updateDoseLog,} from "../lib/scheduling/service";
+import {doseAmountToMg} from "../lib/pharmacokinetics/events";
 
 let failed = false;
 
@@ -293,7 +294,7 @@ async function main() {
     await ensureDatabase();
     check(
         "fresh database stamps the current schema v11",
-        LATEST_SCHEMA_VERSION === 11 && (await ensureDatabase()).to === 11
+        LATEST_SCHEMA_VERSION === 12 && (await ensureDatabase()).to === 12
     );
 
     // Simulate a v3-era database: meta says 3, with a pre-v4 dose log
@@ -313,8 +314,8 @@ async function main() {
 
     const migrated = await runMigrations();
     check(
-        "runMigrations reports v3 → v11 (applies v4 … v11)",
-        migrated.from === 3 && migrated.to === 11 && migrated.applied.join() === "4,5,6,7,8,9,10,11",
+        "runMigrations reports v3 → v12 (applies v4 … v12)",
+        migrated.from === 3 && migrated.to === 12 && migrated.applied.join() === "4,5,6,7,8,9,10,11,12",
         `got ${migrated.from} → ${migrated.to} (${migrated.applied.join()})`
     );
     const survived = (await db.doseLogs.get("v3-log"))!;
@@ -490,14 +491,14 @@ async function main() {
     );
 
     const cleared = await updateDoseLog(schedLog.id, {
-        medicationId: "med-b",
+        medicationId: "med-a",
         doseAmount: 250,
         unit: "mcg",
         timestamp: d(2026, 1, 19, 9, 0).toISOString(),
     });
     check(
         "updateDoseLog clears unset optional fields (site, notes)",
-        cleared.injectionSite === undefined && cleared.notes === undefined && cleared.medicationId === "med-b"
+        cleared.injectionSite === undefined && cleared.notes === undefined && cleared.unit === "mcg"
     );
     check("provenance survives the clearing update too", (await getDoseLog(schedLog.id))?.scheduleId === "sched-a");
 
@@ -599,6 +600,128 @@ async function main() {
         );
         await deleteDoseLog(withOwn.id);
         await deleteDoseLog(withShared.id);
+    }
+
+    // ====================================== volume doses keep their concentration
+    {
+        const stamp = new Date().toISOString();
+        const vialMed: Medication = {
+            id: "med-ml",
+            name: "Volume peptide",
+            type: "peptide",
+            unit: "mL",
+            reconstitution: {vialQuantity: 5, vialQuantityUnit: "mg", bacWaterAmountMl: 2}, // 2.5 mg/mL
+            inventory: {lots: []},
+            halfLifeHours: 24,
+            createdAt: stamp,
+            updatedAt: stamp,
+        };
+        await db.medications.put(vialMed);
+        const volumeLog = await logDose({
+            medicationId: "med-ml",
+            doseAmount: 0.2,
+            unit: "mL",
+            timestamp: NOW.toISOString(),
+        });
+        check("an mL dose records the concentration it was drawn at", volumeLog.mgPerMl === 2.5);
+        const [batchLog] = await logDoses([{medicationId: "med-ml", doseAmount: 0.1, unit: "mL"}]);
+        check("batch-logged mL doses record it too", batchLog.mgPerMl === 2.5);
+        const massLog = await logDose({medicationId: "med-ml", doseAmount: 0.5, unit: "mg"});
+        check("mass doses record no concentration", massLog.mgPerMl === undefined);
+
+        // Re-mix the next vial at double strength: past doses must not change.
+        await db.medications.update("med-ml", {
+            reconstitution: {vialQuantity: 10, vialQuantityUnit: "mg", bacWaterAmountMl: 2},
+        });
+        const remixed = (await db.medications.get("med-ml"))!;
+        const pastMass = doseAmountToMg(volumeLog.doseAmount, volumeLog.unit, remixed, volumeLog.mgPerMl);
+        check(
+            "a past mL dose still converts at its recorded strength after re-mixing (0.2 mL × 2.5 = 0.5 mg)",
+            pastMass !== null && Math.abs(pastMass.amountMg - 0.5) < 1e-9,
+            JSON.stringify(pastMass)
+        );
+        const unrecorded = doseAmountToMg(0.2, "mL", remixed);
+        check(
+            "a log without a recorded strength falls back to the current one (0.2 × 5 = 1 mg)",
+            unrecorded !== null && Math.abs(unrecorded.amountMg - 1) < 1e-9
+        );
+        const newLog = await logDose({medicationId: "med-ml", doseAmount: 0.2, unit: "mL"});
+        check("a new mL dose records the new strength", newLog.mgPerMl === 5);
+
+        const editedAmount = await updateDoseLog(volumeLog.id, {
+            medicationId: "med-ml",
+            doseAmount: 0.3,
+            unit: "mL",
+            timestamp: volumeLog.timestamp,
+        });
+        check("editing an mL dose keeps its recorded strength", editedAmount.mgPerMl === 2.5);
+        const toMass = await updateDoseLog(volumeLog.id, {
+            medicationId: "med-ml",
+            doseAmount: 1,
+            unit: "mg",
+            timestamp: volumeLog.timestamp,
+        });
+        check("changing it to a mass unit drops the concentration", toMass.mgPerMl === undefined);
+
+        // v12 migration: a pre-v12 mL log is stamped with the current strength.
+        await db.doseLogs.put({
+            id: "legacy-ml",
+            medicationId: "med-ml",
+            doseAmount: 0.1,
+            unit: "mL",
+            timestamp: NOW.toISOString(),
+        });
+        const v12 = MIGRATIONS.find((m) => m.version === 12)!;
+        await v12.up(db);
+        check("the v12 migration stamps existing mL logs", (await getDoseLog("legacy-ml"))?.mgPerMl === 5);
+        const snapshot = {
+            medications: [{id: "m", reconstitution: {vialQuantity: 500, vialQuantityUnit: "mcg", bacWaterAmountMl: 1}}],
+            doseLogs: [{id: "a", medicationId: "m", unit: "mL"}, {id: "b", medicationId: "m", unit: "mg"}],
+        };
+        v12.upSnapshot!(snapshot);
+        check(
+            "the v12 import promotion stamps mL logs only (500 mcg / 1 mL = 0.5 mg/mL)",
+            (snapshot.doseLogs[0] as {mgPerMl?: number}).mgPerMl === 0.5 &&
+            (snapshot.doseLogs[1] as {mgPerMl?: number}).mgPerMl === undefined
+        );
+        for (const id of [volumeLog.id, batchLog.id, massLog.id, newLog.id, "legacy-ml"]) await deleteDoseLog(id);
+    }
+
+    // =================================== changing the medication unpins the log
+    {
+        const pinned = await logDose({
+            medicationId: "med-a",
+            scheduleId: "sched-pin",
+            scheduledFor: NOW.toISOString(),
+            doseAmount: 1,
+            unit: "mg",
+            timestamp: NOW.toISOString(),
+        });
+        const sameMed = await updateDoseLog(pinned.id, {
+            medicationId: "med-a",
+            doseAmount: 2,
+            unit: "mg",
+            timestamp: NOW.toISOString(),
+        });
+        check(
+            "editing a scheduled dose keeps its schedule pin",
+            sameMed.scheduleId === "sched-pin" && sameMed.scheduledFor === NOW.toISOString()
+        );
+        const otherMed = await updateDoseLog(pinned.id, {
+            medicationId: "med-ml",
+            doseAmount: 0.2,
+            unit: "mL",
+            timestamp: NOW.toISOString(),
+        });
+        const stored = await getDoseLog(pinned.id);
+        check(
+            "moving a scheduled dose to another medication makes it a one-off",
+            otherMed.scheduleId === undefined && otherMed.scheduledFor === undefined &&
+            stored !== undefined && !("scheduleId" in stored) && !("scheduledFor" in stored)
+        );
+        check("…and records the new medication's strength for its mL amount", otherMed.mgPerMl === 5);
+        await deleteDoseLog(pinned.id);
+        await db.medications.delete("med-ml");
     }
 
     // ==================================================================== summary

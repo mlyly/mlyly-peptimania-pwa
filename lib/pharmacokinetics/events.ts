@@ -55,15 +55,22 @@ interface DoseMass {
  * Converts a dose in the app's stored units to mg. Mass units convert
  * directly (`IU` uses the documented 1:1 fallback); `mL` needs a
  * reconstitution concentration and returns null when none is available.
+ * `recordedMgPerMl` — the concentration a logged volume dose was drawn at
+ * (`DoseLog.mgPerMl`) — takes precedence over the current reconstitution.
  */
 export function doseAmountToMg(
     amount: number,
     unit: DoseUnit,
-    medication: Pick<Medication, "reconstitution" | "unit">
+    medication: Pick<Medication, "reconstitution" | "unit">,
+    recordedMgPerMl?: number
 ): DoseMass | null {
     if (!Number.isFinite(amount) || amount <= 0) return null;
 
     if (unit === "mL") {
+        if (recordedMgPerMl !== undefined && Number.isFinite(recordedMgPerMl) && recordedMgPerMl > 0) {
+            const vialUnit = medication.reconstitution?.vialQuantityUnit;
+            return {amountMg: amount * recordedMgPerMl, iuFallback: vialUnit === "IU"};
+        }
         const concentration = reconstitutionConcentration(medication);
         if (!concentration) return null;
         return {
@@ -197,7 +204,7 @@ export function collectDoseEvents(
             continue;
         }
 
-        const mass = doseAmountToMg(log.doseAmount, log.unit, medication);
+        const mass = doseAmountToMg(log.doseAmount, log.unit, medication, log.mgPerMl);
         if (!mass) {
             warn(
                 "unconvertible-dose",
