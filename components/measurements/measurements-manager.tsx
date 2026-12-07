@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import {MoreHorizontal, Pencil, Plus, Settings2, Trash2, TrendingDown, TrendingUp,} from "lucide-react";
 
 import type {MeasurementLog, MeasurementType} from "@/lib/db/types";
@@ -41,9 +42,15 @@ import {Skeleton} from "@/components/ui/skeleton";
 
 import {MeasurementLogDialog} from "./measurement-log-dialog";
 import {MeasurementLogRow} from "./measurement-log-row";
-import {MeasurementTrendChart} from "./measurement-trend-chart";
 import {MeasurementTypeDialog} from "./measurement-type-dialog";
 import {measurementTypeIndex, useMeasurementsData} from "./use-measurements-data";
+
+// Recharts is the largest client dependency: load it in its own chunk, only
+// on the page that draws the chart, behind a same-size placeholder.
+const MeasurementTrendChart = dynamic(
+    () => import("./measurement-trend-chart").then((m) => m.MeasurementTrendChart),
+    {ssr: false, loading: () => <Skeleton className="h-[220px] sm:h-[260px] w-full rounded-lg"/>}
+);
 
 // ---------------------------------------------------------------------------
 // State helpers

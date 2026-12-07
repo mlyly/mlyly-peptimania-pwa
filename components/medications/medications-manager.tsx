@@ -11,7 +11,7 @@ import {Badge} from "@/components/ui/badge";
 import {Button} from "@/components/ui/button";
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue,} from "@/components/ui/select";
 import {Skeleton} from "@/components/ui/skeleton";
-import {ensureDatabase, type InventoryLot, type Medication, type MedicationType, type Schedule,} from "@/lib/db";
+import {type InventoryLot, type Medication, type MedicationType} from "@/lib/db";
 import {storageAwareMessage} from "@/lib/db/quota";
 import {MEDICATION_TYPE_META, MEDICATION_TYPES, medicationTypeMeta,} from "@/lib/medications/constants";
 import {inventoryQuantity, inventoryStatus} from "@/lib/medications/derived";
@@ -27,14 +27,13 @@ import {
     deleteInventoryLot,
     deleteMedication,
     type LinkedRecordCounts,
-    listMedications,
-    listSchedules,
     saveInventoryLot,
 } from "@/lib/medications/service";
 
 import {InventoryLotDialog} from "./inventory-lot-dialog";
 import {MedicationCard} from "./medication-card";
 import {MedicationFormDialog} from "./medication-form-dialog";
+import {mutateTrackerData, useTrackerData} from "@/components/scheduling/use-tracker-data";
 
 // ---------------------------------------------------------------------------
 // State helpers
@@ -57,16 +56,15 @@ interface DeleteTarget {
 // Component
 // ---------------------------------------------------------------------------
 
+/** Optimistic update of the shared medication list (already persisted). */
+function setMedications(update: (previous: Medication[]) => Medication[]) {
+    mutateTrackerData((current) => ({...current, medications: update(current.medications)}));
+}
+
 /** Full medications surface: filters, inventory cards and CRUD dialogs. */
 export function MedicationsManager() {
-    const [dbState, setDbState] = React.useState<{
-        phase: "loading" | "ready" | "error";
-        message?: string;
-    }>({phase: "loading"});
-
-    const [medications, setMedications] = React.useState<Medication[]>([]);
-    const [schedules, setSchedules] = React.useState<Schedule[]>([]);
-    const [dataLoading, setDataLoading] = React.useState(true);
+    const {phase, data} = useTrackerData();
+    const {medications, schedules} = data;
 
     const [query, setQuery] = React.useState("");
     const [typeFilter, setTypeFilter] = React.useState<"all" | MedicationType>("all");
@@ -86,49 +84,13 @@ export function MedicationsManager() {
         toast.error(storageAwareMessage(error, prefix));
     }, []);
 
-    const load = React.useCallback(async () => {
-        setDataLoading(true);
-        try {
-            const [nextMedications, nextSchedules] = await Promise.all([
-                listMedications(),
-                listSchedules(),
-            ]);
-            setMedications(nextMedications);
-            setSchedules(nextSchedules);
-        } catch (error: unknown) {
-            reportError(error, "Could not read local data");
-        } finally {
-            setDataLoading(false);
-        }
-    }, [reportError]);
-
-    // Migration pipeline must complete before any table is touched.
-    React.useEffect(() => {
-        let active = true;
-        ensureDatabase()
-            .then(() => {
-                if (active) {
-                    setDbState({phase: "ready"});
-                    return load();
-                }
-            })
-            .catch((error: unknown) => {
-                if (active) {
-                    setDbState({
-                        phase: "error",
-                        message: error instanceof Error ? error.message : String(error),
-                    });
-                }
-            });
-        return () => {
-            active = false;
-        };
-    }, [load]);
-
     // -- Derived view state ------------------------------------------------
 
+    // Typing stays responsive: filtering re-runs at a lower priority.
+    const deferredQuery = React.useDeferredValue(query);
+
     const visible = React.useMemo(() => {
-        const needle = query.trim().toLowerCase();
+        const needle = deferredQuery.trim().toLowerCase();
         const filtered = medications.filter((medication) => {
             const matchesType = typeFilter === "all" || medication.type === typeFilter;
             const matchesQuery =
@@ -153,7 +115,7 @@ export function MedicationsManager() {
                 sorted.sort((a, b) => a.name.localeCompare(b.name));
         }
         return sorted;
-    }, [medications, query, typeFilter, sortBy]);
+    }, [medications, deferredQuery, typeFilter, sortBy]);
 
     const summary = React.useMemo(() => {
         let low = 0;
@@ -224,9 +186,11 @@ export function MedicationsManager() {
             setMedications((previous) =>
                 previous.filter((m) => m.id !== medication.id)
             );
-            setSchedules((previous) =>
-                previous.filter((s) => s.medicationId !== medication.id)
-            );
+            mutateTrackerData((current) => ({
+                ...current,
+                schedules: current.schedules.filter((s) => s.medicationId !== medication.id),
+                doseLogs: current.doseLogs.filter((log) => log.medicationId !== medication.id),
+            }));
             toast.success(
                 `${medication.name} deleted` +
                 (counts.schedules + counts.doseLogs > 0
@@ -310,11 +274,11 @@ export function MedicationsManager() {
 
     // -- Render ------------------------------------------------------------
 
-    if (dbState.phase === "error") {
-        return <LoadError what="Medications" message={dbState.message ?? "Unknown error"}/>;
+    if (phase.phase === "error") {
+        return <LoadError what="Medications" message={phase.message}/>;
     }
 
-    if (dbState.phase === "loading") {
+    if (phase.phase === "loading") {
         return (
             <div className="flex flex-col gap-3">
                 {Array.from({length: 3}, (_, i) => (
@@ -416,13 +380,7 @@ export function MedicationsManager() {
             </div>
 
             {/* List */}
-            {dataLoading ? (
-                <div className="flex flex-col gap-3">
-                    {Array.from({length: 3}, (_, i) => (
-                        <Skeleton key={i} className="h-28 w-full rounded-xl"/>
-                    ))}
-                </div>
-            ) : visible.length > 0 ? (
+            {visible.length > 0 ? (
                 <div className="flex flex-col gap-3">
                     {visible.map((medication) => (
                         <MedicationCard

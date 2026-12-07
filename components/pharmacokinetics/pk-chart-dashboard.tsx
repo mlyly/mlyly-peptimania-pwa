@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {ChartSpline, Clock3, Info, Pill, RefreshCw, Sparkles, TriangleAlert,} from "lucide-react";
 
@@ -34,7 +35,13 @@ import {Skeleton} from "@/components/ui/skeleton";
 
 import {medicationIndex, useTrackerData} from "@/components/scheduling/use-tracker-data";
 import {PkChartControls} from "./pk-chart-controls";
-import {PkConcentrationChart} from "./pk-concentration-chart";
+
+// Recharts is the largest client dependency: load it in its own chunk, only
+// on the page that draws the chart, behind a same-size placeholder.
+const PkConcentrationChart = dynamic(
+    () => import("./pk-concentration-chart").then((m) => m.PkConcentrationChart),
+    {ssr: false, loading: () => <Skeleton className="h-[320px] sm:h-[400px] w-full rounded-lg"/>}
+);
 
 type PkState =
     | { result: PkResult; error?: never }

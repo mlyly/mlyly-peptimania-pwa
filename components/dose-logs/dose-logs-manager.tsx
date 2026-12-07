@@ -137,8 +137,11 @@ export function DoseLogsManager() {
         return {total: data.doseLogs.length, scheduled};
     }, [data.doseLogs]);
 
+    // Typing stays responsive on long histories: filtering is deferred.
+    const deferredQuery = React.useDeferredValue(query);
+
     const visibleLogs = React.useMemo<DoseLog[]>(() => {
-        const needle = query.trim().toLowerCase();
+        const needle = deferredQuery.trim().toLowerCase();
         return data.doseLogs.filter((log) => {
             if (medicationFilter !== "all" && log.medicationId !== medicationFilter) {
                 return false;
@@ -155,10 +158,10 @@ export function DoseLogsManager() {
                 .filter(Boolean)
                 .some((text) => text!.toLowerCase().includes(needle));
         });
-    }, [data.doseLogs, medications, query, medicationFilter, originFilter]);
+    }, [data.doseLogs, medications, deferredQuery, medicationFilter, originFilter]);
 
     const paged = usePagedTable("doseLogs", visibleLogs,
-        `${query}|${medicationFilter}|${originFilter}`);
+        `${deferredQuery}|${medicationFilter}|${originFilter}`);
 
     const hasMedications = data.medications.length > 0;
 
